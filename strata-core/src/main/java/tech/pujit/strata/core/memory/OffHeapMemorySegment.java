@@ -5,8 +5,8 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * Off-heap memory wrapper backed by Java Foreign Function & Memory (FFM) API (Arena / MemorySegment).
- * Guarantees zero-copy native memory access and deterministic lifecycle reclamation without GC pauses.
+ * Off-heap memory wrapper backed by a shared Java Foreign Function &amp; Memory (FFM)
+ * {@link Arena} and {@link MemorySegment} for float storage.
  */
 public class OffHeapMemorySegment implements AutoCloseable {
 

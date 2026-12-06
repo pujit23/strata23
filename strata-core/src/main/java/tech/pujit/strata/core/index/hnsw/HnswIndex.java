@@ -4,12 +4,10 @@ import tech.pujit.strata.core.distance.DistanceFunction;
 import tech.pujit.strata.core.index.SearchResult;
 import tech.pujit.strata.core.index.VectorIndex;
 
-import java.util.Collections;
 import java.util.List;
 
 /**
- * Hierarchical Navigable Small World (HNSW) graph index.
- * TODO(phase-2): Implement multi-layer graph, entry-point routing, heuristic edge selection.
+ * Hierarchical Navigable Small World (HNSW) graph index (planned for Stage 2).
  */
 public class HnswIndex implements VectorIndex {
 
@@ -37,18 +35,16 @@ public class HnswIndex implements VectorIndex {
 
     @Override
     public void add(long pointId, float[] vector) {
-        // TODO(phase-2): Insert point into layered graph
+        throw new UnsupportedOperationException("HNSW is not implemented yet (planned for Stage 2)");
     }
 
     @Override
     public List<SearchResult> search(float[] query, int topK) {
-        // TODO(phase-2): Greedy beam search with efSearch
-        return Collections.emptyList();
+        throw new UnsupportedOperationException("HNSW is not implemented yet (planned for Stage 2)");
     }
 
     public List<SearchResult> search(float[] query, int topK, int efSearch) {
-        // TODO(phase-2): Search with custom efSearch parameter
-        return Collections.emptyList();
+        throw new UnsupportedOperationException("HNSW is not implemented yet (planned for Stage 2)");
     }
 
     @Override

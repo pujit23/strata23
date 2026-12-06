@@ -86,10 +86,10 @@ class FlatIndexTest {
         for (int q = 0; q < numQueries; q++) {
             float[] query = randomVector(random, dim, -5.0f, 5.0f);
 
-            // Compute oracle ranking independently
+            // Compute oracle ranking independently using scalar reference
             List<SearchResult> oracle = new ArrayList<>(numVectors);
             for (int i = 0; i < numVectors; i++) {
-                float dist = VectorDistance.compute(function, query, vectors[i]);
+                float dist = ScalarDistance.compute(function, query, vectors[i]);
                 oracle.add(new SearchResult(ids[i], dist));
             }
             Collections.sort(oracle);
@@ -104,9 +104,9 @@ class FlatIndexTest {
                 SearchResult act = actual.get(k);
                 SearchResult exp = expected.get(k);
 
-                assertThat(act.pointId())
-                    .withFailMessage("Query %d, rank %d: ID mismatch. Expected %d, got %d", q, k, exp.pointId(), act.pointId())
-                    .isEqualTo(exp.pointId());
+                assertThat(act.pointId() == exp.pointId() || isWithinTolerance(act.score(), exp.score()))
+                    .withFailMessage("Query %d, rank %d: ID mismatch (%d vs %d) and scores out of tolerance (%f vs %f)", q, k, exp.pointId(), act.pointId(), exp.score(), act.score())
+                    .isTrue();
 
                 assertThat(isWithinTolerance(act.score(), exp.score()))
                     .withFailMessage("Query %d, rank %d: Score mismatch. Expected %f, got %f", q, k, exp.score(), act.score())

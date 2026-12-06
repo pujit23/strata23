@@ -5,9 +5,8 @@ import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
- * SIMD-accelerated and scalar-fallback vector distance computation kernel.
- * Uses Java Vector API (jdk.incubator.vector) when available, falling back
- * to unrolled scalar loops where hardware or dimensions dictate.
+ * Vector distance computation kernel using a Java Vector API ({@code jdk.incubator.vector})
+ * loop plus scalar tail for remaining elements.
  */
 public final class VectorDistance {
 
@@ -52,7 +51,7 @@ public final class VectorDistance {
         }
         sum += vsum.reduceLanes(VectorOperators.ADD);
 
-        // Scalar fallback loop for tail elements
+        // Scalar tail loop for remaining elements
         for (; i < length; i++) {
             sum += a[i] * b[i];
         }
