@@ -16,7 +16,7 @@ Status labels:
 | **Gradle Multi-Module Build & CI** | Root / `.github/workflows/ci.yml` | **Implemented / Tested** | Gradle 9.1.0, Java 25 toolchain, `--add-modules jdk.incubator.vector`, `--enable-native-access=ALL-UNNAMED`. |
 | **Vector Distance Kernels** | `strata-core` (`VectorDistance`, `ScalarDistance`) | **Implemented / Tested** | L2², Cosine, negated Dot Product. 82 differential + 7 unit + 4 jqwik property tests pass. |
 | **Search Result Ordering** | `strata-core` (`SearchResult`) | **Implemented / Tested** | Ascending distance score, tie-breaking by ascending `pointId`. 3 tests pass. |
-| **Exact Flat Index** | `strata-core` (`FlatIndex`) | **Implemented / Tested** | On-heap storage + max-heap top-k verified by 19 oracle/behavior tests. Off-heap `MemorySegment` backing (`TODO(phase-1b)`) and `delete()` pending. |
+| **Exact Flat Index** | `strata-core` (`FlatIndex`) | **Implemented / Tested** | On-heap storage + `delete()` + max-heap top-k verified by oracle/behavior tests. Off-heap `MemorySegment` backing (`TODO(phase-1b)`) pending. |
 | **Off-Heap FFM Wrapper** | `strata-core` (`OffHeapMemorySegment`) | **Partial** | `Arena.ofShared()` float get/set tested (`VectorDistanceTest`). Bulk ops and alignment helpers pending. |
 | **Filter Predicates** | `strata-core` (`Predicate`, `FilterEvaluator`) | **Partial** | `alwaysTrue()` and `containsSubstring()` implemented (2 tests pass). Typed JSON AST & bitset index (`TODO(phase-4)`) pending. |
 | **HNSW Index** | `strata-core` (`HnswIndex`) | **Contract Only / Stub** | Scaffolded (`TODO(phase-2)`); returns `0` / empty list. |

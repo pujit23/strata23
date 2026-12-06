@@ -315,4 +315,134 @@ class FlatIndexTest {
         index.close(); // Second close should not throw
         assertThat(index.size()).isEqualTo(0);
     }
+
+    // --- Delete Tests ---
+
+    @Test
+    @DisplayName("delete() on empty index or missing ID returns false and preserves size")
+    void testDeleteMissingAndEmpty() {
+        FlatIndex index = new FlatIndex(2, DistanceFunction.EUCLIDEAN);
+        assertThat(index.delete(99L)).isFalse();
+        assertThat(index.size()).isZero();
+
+        index.add(1L, new float[]{1.0f, 2.0f});
+        assertThat(index.delete(99L)).isFalse();
+        assertThat(index.size()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("delete() on only element leaves size 0 and empty search results")
+    void testDeleteOnlyElement() {
+        FlatIndex index = new FlatIndex(2, DistanceFunction.EUCLIDEAN);
+        index.add(10L, new float[]{1.0f, 2.0f});
+
+        assertThat(index.delete(10L)).isTrue();
+        assertThat(index.size()).isZero();
+        assertThat(index.delete(10L)).isFalse();
+        assertThat(index.search(new float[]{1.0f, 2.0f}, 5)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("delete() on last slot removes point without disturbing earlier slots")
+    void testDeleteLastSlot() {
+        FlatIndex index = new FlatIndex(2, DistanceFunction.EUCLIDEAN);
+        index.add(1L, new float[]{0.0f, 1.0f});
+        index.add(2L, new float[]{0.0f, 2.0f});
+        index.add(3L, new float[]{0.0f, 3.0f});
+
+        assertThat(index.delete(3L)).isTrue();
+        assertThat(index.size()).isEqualTo(2);
+
+        List<SearchResult> results = index.search(new float[]{0.0f, 0.0f}, 10);
+        assertThat(results).extracting(SearchResult::pointId).containsExactly(1L, 2L);
+    }
+
+    @Test
+    @DisplayName("delete() on interior slot swap-removes last slot and never returns deleted ID")
+    void testDeleteInteriorSlot() {
+        FlatIndex index = new FlatIndex(2, DistanceFunction.EUCLIDEAN);
+        index.add(1L, new float[]{0.0f, 1.0f});
+        index.add(2L, new float[]{0.0f, 2.0f});
+        index.add(3L, new float[]{0.0f, 3.0f});
+
+        assertThat(index.delete(1L)).isTrue();
+        assertThat(index.size()).isEqualTo(2);
+        assertThat(index.delete(1L)).isFalse();
+
+        List<SearchResult> results = index.search(new float[]{0.0f, 0.0f}, 10);
+        assertThat(results).extracting(SearchResult::pointId).containsExactly(2L, 3L);
+    }
+
+    @Test
+    @DisplayName("delete() followed by re-add of same ID uses new vector")
+    void testDeleteThenReAdd() {
+        FlatIndex index = new FlatIndex(2, DistanceFunction.EUCLIDEAN);
+        index.add(5L, new float[]{10.0f, 10.0f});
+        index.add(6L, new float[]{1.0f, 1.0f});
+
+        assertThat(index.delete(5L)).isTrue();
+        assertThat(index.size()).isEqualTo(1);
+
+        index.add(5L, new float[]{0.0f, 0.0f});
+        assertThat(index.size()).isEqualTo(2);
+
+        List<SearchResult> results = index.search(new float[]{0.0f, 0.0f}, 2);
+        assertThat(results).extracting(SearchResult::pointId).containsExactly(5L, 6L);
+        assertThat(results.get(0).score()).isEqualTo(0.0f);
+    }
+
+    @ParameterizedTest
+    @EnumSource(DistanceFunction.class)
+    @DisplayName("Randomized interleaved add/upsert/delete/search matches ScalarDistance Map oracle")
+    void testRandomizedAddDeleteSearchAgainstOracle(DistanceFunction function) {
+        final int dim = 16;
+        final int ops = 400;
+        final int keySpace = 80;
+        final int topK = 5;
+
+        Random random = new Random(12345L);
+        FlatIndex index = new FlatIndex(dim, function);
+        Map<Long, float[]> oracle = new HashMap<>();
+
+        for (int step = 0; step < ops; step++) {
+            int action = random.nextInt(10);
+            long id = random.nextInt(keySpace);
+
+            if (action < 5) {
+                float[] vec = randomVector(random, dim, -5.0f, 5.0f);
+                index.add(id, vec);
+                oracle.put(id, vec);
+            } else if (action < 8) {
+                boolean actualDeleted = index.delete(id);
+                boolean expectedDeleted = oracle.remove(id) != null;
+                assertThat(actualDeleted).isEqualTo(expectedDeleted);
+            } else {
+                assertThat(index.size()).isEqualTo(oracle.size());
+                float[] query = randomVector(random, dim, -5.0f, 5.0f);
+
+                List<SearchResult> expectedAll = new ArrayList<>(oracle.size());
+                for (Map.Entry<Long, float[]> entry : oracle.entrySet()) {
+                    float dist = ScalarDistance.compute(function, query, entry.getValue());
+                    expectedAll.add(new SearchResult(entry.getKey(), dist));
+                }
+                Collections.sort(expectedAll);
+                int k = Math.min(topK, expectedAll.size());
+                List<SearchResult> expected = expectedAll.subList(0, k);
+
+                List<SearchResult> actual = index.search(query, topK);
+                assertThat(actual).hasSize(k);
+                for (SearchResult res : actual) {
+                    assertThat(oracle).containsKey(res.pointId());
+                }
+                for (int r = 0; r < k; r++) {
+                    SearchResult act = actual.get(r);
+                    SearchResult exp = expected.get(r);
+                    assertThat(act.pointId() == exp.pointId() || isWithinTolerance(act.score(), exp.score()))
+                        .isTrue();
+                    assertThat(isWithinTolerance(act.score(), exp.score())).isTrue();
+                }
+            }
+            assertThat(index.size()).isEqualTo(oracle.size());
+        }
+    }
 }

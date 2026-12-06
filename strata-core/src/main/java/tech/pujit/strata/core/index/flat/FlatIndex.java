@@ -89,6 +89,30 @@ public class FlatIndex implements VectorIndex {
         }
     }
 
+    /**
+     * Delete a vector point by ID using O(1) swap-remove.
+     *
+     * @param pointId the point identifier to remove
+     * @return {@code true} if the point existed and was removed, {@code false} otherwise
+     */
+    public boolean delete(long pointId) {
+        Integer slot = idToSlot.remove(pointId);
+        if (slot == null) {
+            return false;
+        }
+        int lastSlot = size - 1;
+        if (slot != lastSlot) {
+            long movedId = ids[lastSlot];
+            ids[slot] = movedId;
+            vectors[slot] = vectors[lastSlot];
+            idToSlot.put(movedId, slot);
+        }
+        ids[lastSlot] = 0L;
+        vectors[lastSlot] = null;
+        size--;
+        return true;
+    }
+
     @Override
     public List<SearchResult> search(float[] query, int topK) {
         if (query == null) {
