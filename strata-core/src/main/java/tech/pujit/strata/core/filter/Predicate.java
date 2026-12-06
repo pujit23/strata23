@@ -1,4 +1,4 @@
-package tech.pujit.strata.query.filter;
+package tech.pujit.strata.core.filter;
 
 /**
  * Filter predicate evaluating payload attributes.

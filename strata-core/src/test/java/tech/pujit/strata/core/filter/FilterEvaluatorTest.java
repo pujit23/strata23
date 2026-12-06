@@ -1,8 +1,7 @@
-package tech.pujit.strata.query.filter;
+package tech.pujit.strata.core.filter;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import tech.pujit.strata.query.bm25.Bm25Scorer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -23,13 +22,5 @@ class FilterEvaluatorTest {
         assertThat(predicate.test("{\"type\":\"vector_database\"}")).isTrue();
         assertThat(predicate.test("{\"type\":\"relational\"}")).isFalse();
         assertThat(predicate.test(null)).isFalse();
-    }
-
-    @Test
-    @DisplayName("BM25 scorer produces non-negative score for matching term")
-    void testBm25Score() {
-        Bm25Scorer scorer = new Bm25Scorer(1.2f, 0.75f);
-        float score = scorer.score(2, 50, 45.0f, 1.5f);
-        assertThat(score).isGreaterThan(0.0f);
     }
 }
