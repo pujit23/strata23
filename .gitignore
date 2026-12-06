@@ -31,6 +31,7 @@ build/
 .project
 .classpath
 .settings/
+strata-*/bin/
 *.sublime-*
 
 # Node.js / NPM

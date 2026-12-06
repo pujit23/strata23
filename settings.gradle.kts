@@ -21,5 +21,3 @@ rootProject.name = "strata"
 include("strata-core")
 include("strata-storage")
 include("strata-query")
-include("strata-engine")
-include("strata-cli")

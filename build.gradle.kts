@@ -1,5 +1,4 @@
 plugins {
-    alias(libs.plugins.protobuf) apply false
     alias(libs.plugins.jmh) apply false
 }
 
