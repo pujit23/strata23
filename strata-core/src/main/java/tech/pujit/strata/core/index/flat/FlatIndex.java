@@ -4,7 +4,9 @@ import tech.pujit.strata.core.distance.DistanceFunction;
 import tech.pujit.strata.core.distance.VectorDistance;
 import tech.pujit.strata.core.index.SearchResult;
 import tech.pujit.strata.core.index.VectorIndex;
+import tech.pujit.strata.core.memory.OffHeapMemorySegment;
 
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -15,24 +17,25 @@ import java.util.PriorityQueue;
 
 /**
  * Exact exhaustive scan index (oracle baseline for recall measurement).
- * Performs brute-force SIMD scan over stored vector points.
+ * Performs brute-force SIMD scan over vectors stored in a contiguous off-heap {@link OffHeapMemorySegment}.
  *
  * <p>This implementation is not thread-safe.
- *
- * // TODO(phase-1b): off-heap MemorySegment storage
  */
 public class FlatIndex implements VectorIndex {
 
     private static final int DEFAULT_CAPACITY = 16;
+    private static final int MAX_ARRAY_CAPACITY = Integer.MAX_VALUE - 8;
 
     private final int dimension;
+    private final long strideBytes;
     private final DistanceFunction distanceFunction;
 
-    // TODO(phase-1b): off-heap MemorySegment storage
     private long[] ids;
-    private float[][] vectors;
+    private OffHeapMemorySegment vectors;
     private final Map<Long, Integer> idToSlot;
+    private int capacity;
     private int size;
+    private boolean closed;
 
     public FlatIndex(int dimension, DistanceFunction distanceFunction) {
         if (dimension <= 0) {
@@ -42,11 +45,14 @@ public class FlatIndex implements VectorIndex {
             throw new IllegalArgumentException("DistanceFunction must not be null");
         }
         this.dimension = dimension;
+        this.strideBytes = Math.multiplyExact((long) dimension, Float.BYTES);
         this.distanceFunction = distanceFunction;
+        this.capacity = DEFAULT_CAPACITY;
         this.ids = new long[DEFAULT_CAPACITY];
-        this.vectors = new float[DEFAULT_CAPACITY][];
+        this.vectors = new OffHeapMemorySegment(checkedByteSize(DEFAULT_CAPACITY, strideBytes));
         this.idToSlot = new HashMap<>();
         this.size = 0;
+        this.closed = false;
     }
 
     @Override
@@ -61,29 +67,17 @@ public class FlatIndex implements VectorIndex {
 
     @Override
     public void add(long pointId, float[] vector) {
-        if (vector == null) {
-            throw new IllegalArgumentException("Vector must not be null");
-        }
-        if (vector.length != dimension) {
-            throw new IllegalArgumentException(
-                "Vector dimension mismatch: expected " + dimension + ", got " + vector.length
-            );
-        }
-        for (float v : vector) {
-            if (Float.isNaN(v) || Float.isInfinite(v)) {
-                throw new IllegalArgumentException("Vector elements must be finite numbers; found: " + v);
-            }
-        }
+        ensureOpen();
+        validateVector(vector, "Vector");
 
-        float[] copy = vector.clone();
         Integer slot = idToSlot.get(pointId);
         if (slot != null) {
-            vectors[slot] = copy;
+            vectors.copyFromFloatArray(vector, (long) slot * strideBytes);
         } else {
             ensureCapacity(size + 1);
             int newSlot = size;
             ids[newSlot] = pointId;
-            vectors[newSlot] = copy;
+            vectors.copyFromFloatArray(vector, (long) newSlot * strideBytes);
             idToSlot.put(pointId, newSlot);
             size++;
         }
@@ -96,6 +90,7 @@ public class FlatIndex implements VectorIndex {
      * @return {@code true} if the point existed and was removed, {@code false} otherwise
      */
     public boolean delete(long pointId) {
+        ensureOpen();
         Integer slot = idToSlot.remove(pointId);
         if (slot == null) {
             return false;
@@ -104,44 +99,31 @@ public class FlatIndex implements VectorIndex {
         if (slot != lastSlot) {
             long movedId = ids[lastSlot];
             ids[slot] = movedId;
-            vectors[slot] = vectors[lastSlot];
+            vectors.copySliceTo((long) lastSlot * strideBytes, vectors, (long) slot * strideBytes, strideBytes);
             idToSlot.put(movedId, slot);
         }
         ids[lastSlot] = 0L;
-        vectors[lastSlot] = null;
         size--;
         return true;
     }
 
     @Override
     public List<SearchResult> search(float[] query, int topK) {
-        if (query == null) {
-            throw new IllegalArgumentException("Query vector must not be null");
-        }
-        if (query.length != dimension) {
-            throw new IllegalArgumentException(
-                "Query dimension mismatch: expected " + dimension + ", got " + query.length
-            );
-        }
+        ensureOpen();
+        validateVector(query, "Query vector");
         if (topK <= 0) {
             throw new IllegalArgumentException("topK must be positive: " + topK);
         }
-        for (float q : query) {
-            if (Float.isNaN(q) || Float.isInfinite(q)) {
-                throw new IllegalArgumentException("Query elements must be finite numbers; found: " + q);
-            }
-        }
-
         if (size == 0) {
             return new ArrayList<>();
         }
 
         int k = Math.min(topK, size);
-        // Max-heap: worst candidate at root (largest score, tie-break by largest pointId)
         PriorityQueue<SearchResult> heap = new PriorityQueue<>(k, Collections.reverseOrder());
+        MemorySegment raw = vectors.rawSegment();
 
         for (int i = 0; i < size; i++) {
-            float dist = VectorDistance.compute(distanceFunction, query, vectors[i]);
+            float dist = VectorDistance.compute(distanceFunction, query, raw, (long) i * strideBytes, dimension);
             SearchResult candidate = new SearchResult(ids[i], dist);
             if (heap.size() < k) {
                 heap.add(candidate);
@@ -161,17 +143,62 @@ public class FlatIndex implements VectorIndex {
 
     @Override
     public void close() {
-        idToSlot.clear();
-        ids = new long[0];
-        vectors = new float[0][];
-        size = 0;
+        if (!closed) {
+            closed = true;
+            vectors.close();
+            idToSlot.clear();
+            ids = new long[0];
+            size = 0;
+            capacity = 0;
+        }
+    }
+
+    private void ensureOpen() {
+        if (closed) {
+            throw new IllegalStateException("FlatIndex is closed");
+        }
+    }
+
+    private void validateVector(float[] vector, String label) {
+        if (vector == null) {
+            throw new IllegalArgumentException(label + " must not be null");
+        }
+        if (vector.length != dimension) {
+            String prefix = label.equals("Query vector") ? "Query" : label;
+            throw new IllegalArgumentException(
+                prefix + " dimension mismatch: expected " + dimension + ", got " + vector.length
+            );
+        }
+        for (float v : vector) {
+            if (Float.isNaN(v) || Float.isInfinite(v)) {
+                String prefix = label.equals("Query vector") ? "Query" : label;
+                throw new IllegalArgumentException(prefix + " elements must be finite numbers; found: " + v);
+            }
+        }
     }
 
     private void ensureCapacity(int minCapacity) {
-        if (minCapacity > ids.length) {
-            int newCapacity = Math.max(minCapacity, ids.length * 2);
-            ids = Arrays.copyOf(ids, newCapacity);
-            vectors = Arrays.copyOf(vectors, newCapacity);
+        if (minCapacity <= capacity) {
+            return;
         }
+        if (minCapacity > MAX_ARRAY_CAPACITY) {
+            throw new IllegalStateException("FlatIndex capacity overflow: " + minCapacity);
+        }
+        int doubled = capacity > MAX_ARRAY_CAPACITY / 2 ? MAX_ARRAY_CAPACITY : capacity * 2;
+        int newCapacity = Math.max(minCapacity, doubled);
+        long newByteSize = checkedByteSize(newCapacity, strideBytes);
+
+        OffHeapMemorySegment next = new OffHeapMemorySegment(newByteSize);
+        if (size > 0) {
+            vectors.copySliceTo(0L, next, 0L, checkedByteSize(size, strideBytes));
+        }
+        vectors.close();
+        vectors = next;
+        ids = Arrays.copyOf(ids, newCapacity);
+        capacity = newCapacity;
+    }
+
+    static long checkedByteSize(int capacity, long strideBytes) {
+        return Math.multiplyExact((long) capacity, strideBytes);
     }
 }

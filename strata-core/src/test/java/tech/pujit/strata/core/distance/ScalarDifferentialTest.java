@@ -4,6 +4,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import tech.pujit.strata.core.memory.OffHeapMemorySegment;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +67,36 @@ class ScalarDifferentialTest {
                     config, p, simd, scalar, Math.abs(simd - scalar), Math.max(1.0f, Math.max(Math.abs(simd), Math.abs(scalar)))
                 )
                 .isTrue();
+        }
+    }
+
+    @ParameterizedTest(name = "{0} (MemorySegment)")
+    @MethodSource("differentialConfigs")
+    @DisplayName("MemorySegment SIMD kernel matches scalar reference within relative tolerance")
+    void testDifferentialMemorySegment(TestConfig config) {
+        Random random = new Random(42);
+        long strideBytes = (long) config.dimension() * Float.BYTES;
+        long offsetBytes = strideBytes; // test non-zero slot offset (slot 1)
+        try (OffHeapMemorySegment seg = new OffHeapMemorySegment(strideBytes * 2L)) {
+            for (int p = 0; p < PAIRS_PER_TEST; p++) {
+                float[] a = randomVector(random, config.dimension(), config.minVal(), config.maxVal());
+                float[] b = randomVector(random, config.dimension(), config.minVal(), config.maxVal());
+                for (int d = 0; d < config.dimension(); d++) {
+                    seg.setFloat(offsetBytes + (long) d * Float.BYTES, b[d]);
+                }
+
+                float simd = VectorDistance.compute(
+                    config.function(), a, seg.rawSegment(), offsetBytes, config.dimension()
+                );
+                float scalar = ScalarDistance.compute(config.function(), a, b);
+
+                assertThat(isWithinTolerance(simd, scalar))
+                    .withFailMessage(
+                        "MemorySegment mismatch for %s: pair=%d, simd=%f, scalar=%f",
+                        config, p, simd, scalar
+                    )
+                    .isTrue();
+            }
         }
     }
 
@@ -159,6 +190,28 @@ class ScalarDifferentialTest {
             assertThatThrownBy(() -> ScalarDistance.compute(func, a, b))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Vector dimension mismatch: 3 != 2");
+        }
+    }
+
+    @Test
+    @DisplayName("MemorySegment compute validates inputs and slice bounds")
+    void testMemorySegmentValidation() {
+        float[] query = new float[]{1.0f, 2.0f, 3.0f, 4.0f};
+        try (OffHeapMemorySegment seg = new OffHeapMemorySegment(16L)) {
+            assertThatThrownBy(() -> VectorDistance.compute(null, query, seg.rawSegment(), 0L, 4))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, null, seg.rawSegment(), 0L, 4))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, null, 0L, 4))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, seg.rawSegment(), 0L, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, seg.rawSegment(), 0L, 3))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, seg.rawSegment(), -4L, 4))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, seg.rawSegment(), 4L, 4))
+                .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
