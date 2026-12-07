@@ -22,7 +22,7 @@ strata/
 
 - **SIMD Distance Kernels (`VectorDistance`, `ScalarDistance`):** `VectorDistance` computes `EUCLIDEAN` (L2²), `COSINE`, and `DOT_PRODUCT` (negated) over `float[]` and FFM `MemorySegment` slices using `FloatVector` plus scalar tail, validated against scalar `ScalarDistance` (`VectorDistanceTest`, `DistancePropertiesTest`, `ScalarDifferentialTest`).
 - **Off-Heap Exact Index (`FlatIndex`, `OffHeapMemorySegment`, `SearchResult`):** Contiguous 64-byte aligned FFM `MemorySegment` vector storage with doubling growth, `add`/upsert, swap-remove `delete(long)`, bounded max-heap top-k search, and idempotent `close()` (`FlatIndexTest`, `SearchResultTest`).
-- **Evaluation & JMH Baseline (`RecallMetrics`, `DistanceBenchmark`, `FlatIndexSearchBenchmark`):** `RecallMetrics.recallAtK` (`RecallMetricsTest`) and reproducible Stage 1 JMH benchmarks recorded in [benchmarks/results/stage1-baseline.md](benchmarks/results/stage1-baseline.md).
+- **Evaluation & JMH Baseline (`RecallMetrics`, `DistanceBenchmark`, `FlatIndexSearchBenchmark`):** `RecallMetrics.recallAtK` (`RecallMetricsTest`) and reproducible Stage 1 JMH benchmarks (`-Xmx1g`) recorded in [benchmarks/results/stage1-baseline.md](benchmarks/results/stage1-baseline.md).
 - **Filter Predicates (`Predicate`, `FilterEvaluator`):** Basic `alwaysTrue()` and `containsSubstring()` payload predicates (`FilterEvaluatorTest`).
 - **Fail-Loud Scaffolds & Dataset Generators:** `HnswIndex` and `ProductQuantizer` throw `UnsupportedOperationException` (`HnswIndexTest`, `ProductQuantizerTest`); `benchmarks/datasets.py` and `generate_filtered.py` generate synthetic corpora.
 

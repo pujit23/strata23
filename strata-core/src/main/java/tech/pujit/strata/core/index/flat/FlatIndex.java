@@ -188,13 +188,19 @@ public class FlatIndex implements VectorIndex {
         int newCapacity = Math.max(minCapacity, doubled);
         long newByteSize = checkedByteSize(newCapacity, strideBytes);
 
+        long[] nextIds = Arrays.copyOf(ids, newCapacity);
         OffHeapMemorySegment next = new OffHeapMemorySegment(newByteSize);
-        if (size > 0) {
-            vectors.copySliceTo(0L, next, 0L, checkedByteSize(size, strideBytes));
+        try {
+            if (size > 0) {
+                vectors.copySliceTo(0L, next, 0L, checkedByteSize(size, strideBytes));
+            }
+        } catch (Throwable t) {
+            next.close();
+            throw t;
         }
         vectors.close();
         vectors = next;
-        ids = Arrays.copyOf(ids, newCapacity);
+        ids = nextIds;
         capacity = newCapacity;
     }
 

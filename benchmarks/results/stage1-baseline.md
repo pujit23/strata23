@@ -82,4 +82,7 @@ run4-A  768:10000   avgt   30  3.488 ± 0.188  ms/op
 ### Plain-Words Reading (WP3)
 1. Under controlled interleaved **A, B, B, A** measurement, contiguous off-heap `MemorySegment` storage matches on-heap `FlatIndex` latency within noise at `128:10000` (`+4.73%`, within `0.052 ms` combined error) and `128:100000` (`+1.06%`).
 2. At `768:10000`, contiguous off-heap storage is `7.69%` faster (`3.255` vs `3.526 ms/op`), reflecting sequential memory locality across 768-dimensional vectors without per-vector heap object headers.
-3. All three scenarios pass the WP3 `-5%` performance gate.
+3. All three scenarios pass the WP3 `+5%` max-slowdown performance gate (`delta <= +5%` or `|B - A| < combined error`).
+
+### Reading the Numbers
+The first WP2 run was taken under noisy conditions: the same on-heap code measured `0.614` / `8.124` / `3.526 ms/op` in the later A runs, versus `0.970` / `10.379` / `4.206 ms/op` in the first run. The interleaved A/B table is therefore the reliable reference. Comparing off-heap versus on-heap, latency is within about 5% at 128 dimensions (`+4.7%` at 10k vectors, `+1.1%` at 100k, both inside combined error) and about 8% faster (`-7.7%`) at 768 dimensions—there is no claim of a general speedup. All numbers are from one laptop (`Intel(R) Core(TM) i5-8250U`) and are only comparable to each other within this environment.

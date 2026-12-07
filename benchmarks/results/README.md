@@ -6,5 +6,5 @@ This directory stores reproducible benchmark result datasets, raw latency distri
 
 As per architectural correctness standards:
 - No fabricated, synthetic, or mock measurements are committed.
-- All numbers recorded here must originate from verified automated benchmark harness runs (`benchmarks/run_all.sh` or CI bench workflows).
+- All numbers recorded here must originate from verified automated JMH benchmark runs (`./gradlew :strata-core:jmh` or direct `java -jar` JMH invocations with recorded flags).
 - Real results will be committed following Phase 1 & 2 baseline evaluations.
