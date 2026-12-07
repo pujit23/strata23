@@ -1,3 +1,5 @@
+This describes the repo before the lean-core cleanup (tag `pre-cleanup`).
+
 # STRATA Cleanup Inventory (`cleanup/lean-core`)
 
 - **Date:** 2026-12-06

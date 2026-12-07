@@ -1,8 +1,7 @@
 package tech.pujit.strata.core.quantize;
 
 /**
- * Product Quantizer for compressing high-dimensional vectors into compact byte codes.
- * TODO(phase-3): Implement codebook training, subvector projection, and asymmetric lookup tables.
+ * Product Quantizer for compressing high-dimensional vectors into compact byte codes (planned for Stage 3).
  */
 public class ProductQuantizer {
 
@@ -25,7 +24,6 @@ public class ProductQuantizer {
     }
 
     public byte[] encode(float[] vector) {
-        // TODO(phase-3): Project onto centroid codebook
-        return new byte[subvectors];
+        throw new UnsupportedOperationException("ProductQuantizer is not implemented yet (planned for Stage 3)");
     }
 }
