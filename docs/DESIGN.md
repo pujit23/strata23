@@ -8,7 +8,7 @@ STRATA is a single-node, filter-aware vector database core engineered in Java 25
 
 STRATA's lean core is organized into two Gradle modules:
 
-1. **`strata-core`**: Vector distance kernels (`VectorDistance` using `jdk.incubator.vector` plus `ScalarDistance` reference implementation), FFM off-heap memory wrapper (`OffHeapMemorySegment`), vector indexes (`FlatIndex`, and planned `HnswIndex` + `ProductQuantizer`), and payload filtering (`Predicate`, `FilterEvaluator`).
+1. **`strata-core`**: Vector distance kernels (`VectorDistance` using `jdk.incubator.vector` over `float[]` and `MemorySegment`, plus `ScalarDistance` reference), 64-byte aligned FFM off-heap storage (`OffHeapMemorySegment`), vector indexes (`FlatIndex` using contiguous off-heap storage, plus fail-loud stubs for planned `HnswIndex` and `ProductQuantizer`), evaluation (`RecallMetrics` + JMH benchmarks), and payload filtering (`Predicate`, `FilterEvaluator`).
 2. **`strata-storage`**: Log-structured durability contracts (`WriteAheadLog`, `WalRecord`, `Segment`, `TombstoneStore`, `StorageManifest`).
 
 > **Note on Future Network / Service Layers:** Previous scaffolding for gRPC transport (`strata-engine`), including tested `RequestValidator` and `TenantContextInterceptor` (`x-tenant-id` metadata isolation), as well as the Fastify gateway (`service/`) and React UI (`console/`), is preserved in git tag `pre-cleanup` for restoration once the core engine and storage layer are complete.
