@@ -6,6 +6,8 @@
 
 A from-scratch, single-node, filter-aware vector database engine written in Java 25 using the Java Vector API (`jdk.incubator.vector`) and Foreign Function & Memory (FFM) API.
 
+Status: early stage. Exact (flat) search and SIMD kernels work and are tested. HNSW is in progress. PQ, durability (WAL) and typed filters are not built yet.
+
 ---
 
 ## Repository Structure
@@ -22,7 +24,7 @@ strata/
 
 - **SIMD Distance Kernels (`VectorDistance`, `ScalarDistance`):** `VectorDistance` computes `EUCLIDEAN` (L2²), `COSINE`, and `DOT_PRODUCT` (negated) over `float[]` and FFM `MemorySegment` slices using `FloatVector` plus scalar tail, validated against scalar `ScalarDistance` (`VectorDistanceTest`, `DistancePropertiesTest`, `ScalarDifferentialTest`).
 - **Off-Heap Exact Index (`FlatIndex`, `OffHeapMemorySegment`, `SearchResult`):** Contiguous 64-byte aligned FFM `MemorySegment` vector storage with doubling growth, `add`/upsert, swap-remove `delete(long)`, bounded max-heap top-k search, and idempotent `close()` (`FlatIndexTest`, `SearchResultTest`).
-- **Evaluation & JMH Baseline (`RecallMetrics`, `DistanceBenchmark`, `FlatIndexSearchBenchmark`):** `RecallMetrics.recallAtK` (`RecallMetricsTest`) and reproducible Stage 1 JMH benchmarks (`-Xmx1g`) recorded in [benchmarks/results/stage1-baseline.md](benchmarks/results/stage1-baseline.md).
+- **Evaluation & JMH Baseline (`RecallMetrics`, `DistanceBenchmark`, `FlatIndexSearchBenchmark`):** `RecallMetrics.recallAtK` (`RecallMetricsTest`) and Stage 1 JMH benchmarks with recorded results (`-Xmx1g`) in [benchmarks/results/stage1-baseline.md](benchmarks/results/stage1-baseline.md).
 - **Filter Predicates (`Predicate`, `FilterEvaluator`):** Basic `alwaysTrue()` and `containsSubstring()` payload predicates (`FilterEvaluatorTest`).
 - **Fail-Loud Scaffolds & Dataset Generators:** `HnswIndex` and `ProductQuantizer` throw `UnsupportedOperationException` (`HnswIndexTest`, `ProductQuantizerTest`); `benchmarks/datasets.py` and `generate_filtered.py` generate synthetic corpora.
 

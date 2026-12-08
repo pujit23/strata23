@@ -32,6 +32,9 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+        testLogging {
+            showStandardStreams = true
+        }
         // JVM execution flags: incubator Vector API and native access
         jvmArgs(
             "--add-modules", "jdk.incubator.vector",

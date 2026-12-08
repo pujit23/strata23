@@ -25,6 +25,9 @@ public final class VectorDistance {
      * Compute distance between vectors {@code a} and {@code b} using the specified function.
      */
     public static float compute(DistanceFunction function, float[] a, float[] b) {
+        if (function == null) {
+            throw new IllegalArgumentException("DistanceFunction must not be null");
+        }
         if (a == null || b == null) {
             throw new IllegalArgumentException("Vectors must not be null");
         }

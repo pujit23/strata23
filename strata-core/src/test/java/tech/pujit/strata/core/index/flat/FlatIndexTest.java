@@ -575,4 +575,27 @@ class FlatIndexTest {
         assertThatThrownBy(() -> index.search(new float[]{1.0f, 2.0f}, 1))
             .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    @DisplayName("Heap boundary tie-breaking keeps smallest pointIds deterministically without evicting tighter ties")
+    void testHeapBoundaryTieBreakOrder() {
+        try (FlatIndex index = new FlatIndex(2, DistanceFunction.EUCLIDEAN)) {
+            float[] query = new float[]{0.0f, 0.0f};
+            // Exact tied vectors at squared distance 4.0 plus one closer and two farther points
+            index.add(30L, new float[]{2.0f, 0.0f});
+            index.add(10L, new float[]{2.0f, 0.0f});
+            index.add(40L, new float[]{2.0f, 0.0f}); // fills k=3 heap as current tied worst (40)
+            index.add(20L, new float[]{2.0f, 0.0f}); // smaller id beats tied worst 40, leaving 30 as worst
+            index.add(50L, new float[]{2.0f, 0.0f}); // larger id rejected at full heap boundary
+            index.add(1L, new float[]{1.0f, 0.0f});  // closest (dist 1.0)
+            index.add(5L, new float[]{2.0f, 0.0f});  // smallest tied id displaces 20
+            index.add(100L, new float[]{5.0f, 0.0f});
+
+            List<SearchResult> results = index.search(query, 3);
+            assertThat(results).extracting(SearchResult::pointId).containsExactly(1L, 5L, 10L);
+            assertThat(results.get(0).score()).isEqualTo(1.0f);
+            assertThat(results.get(1).score()).isEqualTo(4.0f);
+            assertThat(results.get(2).score()).isEqualTo(4.0f);
+        }
+    }
 }

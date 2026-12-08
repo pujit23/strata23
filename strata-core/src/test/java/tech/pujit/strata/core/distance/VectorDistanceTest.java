@@ -1,5 +1,6 @@
 package tech.pujit.strata.core.distance;
 
+import jdk.incubator.vector.FloatVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tech.pujit.strata.core.memory.OffHeapMemorySegment;
@@ -67,6 +68,25 @@ class VectorDistanceTest {
         assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, a, b))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Vector dimension mismatch");
+    }
+
+    @Test
+    @DisplayName("Null DistanceFunction throws IllegalArgumentException")
+    void testNullDistanceFunction() {
+        float[] a = new float[]{1.0f, 2.0f};
+        float[] b = new float[]{3.0f, 4.0f};
+
+        assertThatThrownBy(() -> VectorDistance.compute(null, a, b))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("DistanceFunction must not be null");
+    }
+
+    @Test
+    @DisplayName("Prints preferred FloatVector SIMD bit width for environment verification")
+    void testPrintsPreferredVectorBitSize() {
+        int vectorBits = FloatVector.SPECIES_PREFERRED.vectorBitSize();
+        System.out.println("[SIMD] FloatVector.SPECIES_PREFERRED.vectorBitSize()=" + vectorBits);
+        assertThat(vectorBits).isPositive();
     }
 
     @Test

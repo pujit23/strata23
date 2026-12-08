@@ -124,14 +124,14 @@ public class FlatIndex implements VectorIndex {
 
         for (int i = 0; i < size; i++) {
             float dist = VectorDistance.compute(distanceFunction, query, raw, (long) i * strideBytes, dimension);
-            SearchResult candidate = new SearchResult(ids[i], dist);
             if (heap.size() < k) {
-                heap.add(candidate);
+                heap.add(new SearchResult(ids[i], dist));
             } else {
                 SearchResult worst = heap.peek();
-                if (candidate.compareTo(worst) < 0) {
+                int cmp = Float.compare(dist, worst.score());
+                if (cmp < 0 || (cmp == 0 && ids[i] < worst.pointId())) {
                     heap.poll();
-                    heap.add(candidate);
+                    heap.add(new SearchResult(ids[i], dist));
                 }
             }
         }
