@@ -1,5 +1,6 @@
 package tech.pujit.strata.core.distance;
 
+import jdk.incubator.vector.FloatVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tech.pujit.strata.core.memory.OffHeapMemorySegment;
@@ -70,12 +71,49 @@ class VectorDistanceTest {
     }
 
     @Test
+    @DisplayName("Null DistanceFunction throws IllegalArgumentException")
+    void testNullDistanceFunction() {
+        float[] a = new float[]{1.0f, 2.0f};
+        float[] b = new float[]{3.0f, 4.0f};
+
+        assertThatThrownBy(() -> VectorDistance.compute(null, a, b))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("DistanceFunction must not be null");
+    }
+
+    @Test
+    @DisplayName("Prints preferred FloatVector SIMD bit width for environment verification")
+    void testPrintsPreferredVectorBitSize() {
+        int vectorBits = FloatVector.SPECIES_PREFERRED.vectorBitSize();
+        System.out.println("[SIMD] FloatVector.SPECIES_PREFERRED.vectorBitSize()=" + vectorBits);
+        assertThat(vectorBits).isPositive();
+    }
+
+    @Test
     @DisplayName("Off-heap memory segment allocates and closes cleanly using FFM")
     void testOffHeapAllocation() {
         try (OffHeapMemorySegment segment = new OffHeapMemorySegment(1024)) {
             segment.setFloat(0, 42.0f);
             assertThat(segment.getFloat(0)).isEqualTo(42.0f);
             assertThat(segment.byteSize()).isEqualTo(1024);
+        }
+    }
+
+    @Test
+    @DisplayName("Segment-to-segment kernels compute EUCLIDEAN, COSINE, and DOT_PRODUCT across offsets")
+    void testSegmentToSegmentKernels() {
+        try (OffHeapMemorySegment seg = new OffHeapMemorySegment(64L)) {
+            seg.copyFromFloatArray(new float[]{1.0f, 2.0f, 3.0f}, 0L);
+            seg.copyFromFloatArray(new float[]{4.0f, 5.0f, 6.0f}, 16L);
+
+            assertThat(VectorDistance.compute(DistanceFunction.EUCLIDEAN, seg.rawSegment(), 0L, seg.rawSegment(), 16L, 3))
+                .isCloseTo(27.0f, offset(1e-5f));
+            assertThat(VectorDistance.compute(DistanceFunction.DOT_PRODUCT, seg.rawSegment(), 0L, seg.rawSegment(), 16L, 3))
+                .isCloseTo(-32.0f, offset(1e-5f));
+            assertThat(VectorDistance.compute(DistanceFunction.COSINE, seg.rawSegment(), 0L, seg.rawSegment(), 0L, 3))
+                .isCloseTo(0.0f, offset(1e-5f));
+            assertThat(VectorDistance.compute(DistanceFunction.COSINE, seg.rawSegment(), 0L, seg.rawSegment(), 32L, 3))
+                .isEqualTo(1.0f);
         }
     }
 }

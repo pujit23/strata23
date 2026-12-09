@@ -12,8 +12,6 @@ public record SearchResult(
 
     @Override
     public int compareTo(SearchResult o) {
-        // Note: The proto contract defines IP score as higher-is-better;
-        // conversion happens at the engine/gRPC boundary later, not here.
         // Natural ordering: lowest score (closest) first, ties by pointId.
         int cmp = Float.compare(this.score, o.score);
         if (cmp != 0) {

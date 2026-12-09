@@ -1,8 +1,8 @@
 package tech.pujit.strata.core.filter;
 
 /**
- * Filter evaluator evaluating field conditions against JSON payloads.
- * TODO(phase-4): Implement full filter AST parsing and inverted-index bitset evaluation.
+ * Payload filter predicates performing substring matching on raw JSON strings.
+ * TODO(stage-4): Implement full filter AST parsing and inverted-index bitset evaluation.
  */
 public class FilterEvaluator {
 
