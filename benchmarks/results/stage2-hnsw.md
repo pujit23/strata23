@@ -132,7 +132,9 @@ Single JVM per configuration on `N = 100,000, dim = 128, queries = 1,000, EUCLID
 
 ---
 
-## High-`efSearch` Root-Cause Diagnostic (`EfCurve`, 200 queries, Attempt 1 code)
+## High-`efSearch` Root-Cause Diagnostic (One-Off 200-Query Run, Attempt 1 Code)
+
+*(Temporary outside-OneDrive diagnostic run against committed `e5476f0` — not a committed benchmark class.)*
 
 `N = 100,000, dim = 128, M = 16, efConstruction = 200, EUCLIDEAN`, synthetic uniform `[-1, 1]` (`FlatIndex = 145.74 QPS`):
 
