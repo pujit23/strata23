@@ -18,8 +18,9 @@ public interface VectorIndex extends AutoCloseable {
     int dimension();
 
     /**
-     * Add or update a vector in this index.
-     * Note: In persistent segments, indexes are sealed and immutable.
+     * Add a vector in this index. Mutable implementations such as {@code FlatIndex}
+     * update existing IDs, whereas insert-only implementations such as {@code HnswIndex}
+     * throw {@link IllegalArgumentException} on duplicate {@code pointId}.
      */
     void add(long pointId, float[] vector);
 
