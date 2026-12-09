@@ -85,8 +85,8 @@ public final class RecallQpsReport {
             System.out.printf(Locale.ROOT,
                 "HNSW build: %.2f ms | FlatIndex QPS: %.2f | FlatIndex Mean: %.4f ms%n%n",
                 buildMs, flatQps, flatMeanMs);
-            System.out.println("| efSearch | Recall@10 (tie-aware) | HNSW QPS | Mean Latency (ms) | Speedup vs Flat |");
-            System.out.println("|---:|---:|---:|---:|---:|");
+            System.out.println("| efSearch | Recall@10 (tie-aware) | Recall@10 (plain) | HNSW QPS | Mean Latency (ms) | Speedup vs Flat |");
+            System.out.println("|---:|---:|---:|---:|---:|---:|");
 
             List<List<SearchResult>> actual = new ArrayList<>(numQueries);
             for (int ef : EF_SEARCH_VALUES) {
@@ -106,18 +106,21 @@ public final class RecallQpsReport {
                     }
                 }
                 long elapsed = System.nanoTime() - start;
-                double recallSum = 0.0;
+                double tieRecallSum = 0.0;
+                double plainRecallSum = 0.0;
                 for (int q = 0; q < numQueries; q++) {
                     List<SearchResult> exp = exact.get(q);
                     // Euclidean differential bound: 1e-4 * max(1.0, |kthScore|)
                     double tol = exp.isEmpty() ? 1e-4 : 1e-4 * Math.max(1.0, Math.abs(exp.get(exp.size() - 1).score()));
-                    recallSum += RecallMetrics.recallAtKTieAware(exp, actual.get(q), TOP_K, tol);
+                    tieRecallSum += RecallMetrics.recallAtKTieAware(exp, actual.get(q), TOP_K, tol);
+                    plainRecallSum += RecallMetrics.recallAtK(exp, actual.get(q), TOP_K);
                 }
-                double meanRecall = recallSum / numQueries;
+                double meanTieRecall = tieRecallSum / numQueries;
+                double meanPlainRecall = plainRecallSum / numQueries;
                 double qps = numQueries * 1e9 / elapsed;
                 double meanMs = elapsed / (numQueries * 1e6);
-                System.out.printf(Locale.ROOT, "| %d | %.4f | %.2f | %.4f | %.2fx |%n",
-                    ef, meanRecall, qps, meanMs, qps / flatQps);
+                System.out.printf(Locale.ROOT, "| %d | %.4f | %.4f | %.2f | %.4f | %.2fx |%n",
+                    ef, meanTieRecall, meanPlainRecall, qps, meanMs, qps / flatQps);
             }
             System.out.println("\nChecksum: " + sink);
         }
