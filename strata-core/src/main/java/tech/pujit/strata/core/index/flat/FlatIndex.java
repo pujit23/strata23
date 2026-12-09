@@ -32,6 +32,7 @@ public class FlatIndex implements VectorIndex {
 
     private long[] ids;
     private OffHeapMemorySegment vectors;
+    private final OffHeapMemorySegment queryScratch;
     private final Map<Long, Integer> idToSlot;
     private int capacity;
     private int size;
@@ -49,8 +50,14 @@ public class FlatIndex implements VectorIndex {
         this.distanceFunction = distanceFunction;
         this.capacity = DEFAULT_CAPACITY;
         this.ids = new long[DEFAULT_CAPACITY];
-        this.vectors = new OffHeapMemorySegment(checkedByteSize(DEFAULT_CAPACITY, strideBytes));
         this.idToSlot = new HashMap<>();
+        this.vectors = new OffHeapMemorySegment(checkedByteSize(DEFAULT_CAPACITY, strideBytes));
+        try {
+            this.queryScratch = new OffHeapMemorySegment(strideBytes);
+        } catch (Throwable t) {
+            this.vectors.close();
+            throw t;
+        }
         this.size = 0;
         this.closed = false;
     }
@@ -120,10 +127,12 @@ public class FlatIndex implements VectorIndex {
 
         int k = Math.min(topK, size);
         PriorityQueue<SearchResult> heap = new PriorityQueue<>(k, Collections.reverseOrder());
+        queryScratch.copyFromFloatArray(query, 0L);
+        MemorySegment querySeg = queryScratch.rawSegment();
         MemorySegment raw = vectors.rawSegment();
 
         for (int i = 0; i < size; i++) {
-            float dist = VectorDistance.compute(distanceFunction, query, raw, (long) i * strideBytes, dimension);
+            float dist = VectorDistance.compute(distanceFunction, querySeg, 0L, raw, (long) i * strideBytes, dimension);
             if (heap.size() < k) {
                 heap.add(new SearchResult(ids[i], dist));
             } else {
@@ -145,11 +154,15 @@ public class FlatIndex implements VectorIndex {
     public void close() {
         if (!closed) {
             closed = true;
-            vectors.close();
-            idToSlot.clear();
-            ids = new long[0];
-            size = 0;
-            capacity = 0;
+            try {
+                vectors.close();
+            } finally {
+                queryScratch.close();
+                idToSlot.clear();
+                ids = new long[0];
+                size = 0;
+                capacity = 0;
+            }
         }
     }
 

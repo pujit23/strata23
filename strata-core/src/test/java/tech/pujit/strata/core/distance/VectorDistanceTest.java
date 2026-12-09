@@ -98,4 +98,22 @@ class VectorDistanceTest {
             assertThat(segment.byteSize()).isEqualTo(1024);
         }
     }
+
+    @Test
+    @DisplayName("Segment-to-segment kernels compute EUCLIDEAN, COSINE, and DOT_PRODUCT across offsets")
+    void testSegmentToSegmentKernels() {
+        try (OffHeapMemorySegment seg = new OffHeapMemorySegment(64L)) {
+            seg.copyFromFloatArray(new float[]{1.0f, 2.0f, 3.0f}, 0L);
+            seg.copyFromFloatArray(new float[]{4.0f, 5.0f, 6.0f}, 16L);
+
+            assertThat(VectorDistance.compute(DistanceFunction.EUCLIDEAN, seg.rawSegment(), 0L, seg.rawSegment(), 16L, 3))
+                .isCloseTo(27.0f, offset(1e-5f));
+            assertThat(VectorDistance.compute(DistanceFunction.DOT_PRODUCT, seg.rawSegment(), 0L, seg.rawSegment(), 16L, 3))
+                .isCloseTo(-32.0f, offset(1e-5f));
+            assertThat(VectorDistance.compute(DistanceFunction.COSINE, seg.rawSegment(), 0L, seg.rawSegment(), 0L, 3))
+                .isCloseTo(0.0f, offset(1e-5f));
+            assertThat(VectorDistance.compute(DistanceFunction.COSINE, seg.rawSegment(), 0L, seg.rawSegment(), 32L, 3))
+                .isEqualTo(1.0f);
+        }
+    }
 }

@@ -113,17 +113,17 @@ class ScalarDifferentialTest {
     void testDifferentialMemorySegment(TestConfig config) {
         Random random = new Random(42);
         long strideBytes = (long) config.dimension() * Float.BYTES;
-        long offsetBytes = strideBytes; // test non-zero slot offset (slot 1)
-        try (OffHeapMemorySegment seg = new OffHeapMemorySegment(strideBytes * 2L)) {
+        long offsetA = strideBytes;      // non-zero slot 1
+        long offsetB = strideBytes * 2L; // non-zero slot 2
+        try (OffHeapMemorySegment seg = new OffHeapMemorySegment(strideBytes * 3L)) {
             for (int p = 0; p < PAIRS_PER_TEST; p++) {
                 float[] a = randomVector(random, config.dimension(), config.minVal(), config.maxVal());
                 float[] b = randomVector(random, config.dimension(), config.minVal(), config.maxVal());
-                for (int d = 0; d < config.dimension(); d++) {
-                    seg.setFloat(offsetBytes + (long) d * Float.BYTES, b[d]);
-                }
+                seg.copyFromFloatArray(a, offsetA);
+                seg.copyFromFloatArray(b, offsetB);
 
                 float simd = VectorDistance.compute(
-                    config.function(), a, seg.rawSegment(), offsetBytes, config.dimension()
+                    config.function(), seg.rawSegment(), offsetA, seg.rawSegment(), offsetB, config.dimension()
                 );
                 float scalar = ScalarDistance.compute(config.function(), a, b);
 
@@ -231,21 +231,25 @@ class ScalarDifferentialTest {
     @Test
     @DisplayName("MemorySegment compute validates inputs and slice bounds")
     void testMemorySegmentValidation() {
-        float[] query = new float[]{1.0f, 2.0f, 3.0f, 4.0f};
-        try (OffHeapMemorySegment seg = new OffHeapMemorySegment(16L)) {
-            assertThatThrownBy(() -> VectorDistance.compute(null, query, seg.rawSegment(), 0L, 4))
+        try (OffHeapMemorySegment segA = new OffHeapMemorySegment(16L);
+             OffHeapMemorySegment segB = new OffHeapMemorySegment(16L)) {
+            assertThatThrownBy(() -> VectorDistance.compute(null, segA.rawSegment(), 0L, segB.rawSegment(), 0L, 4))
                 .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, null, seg.rawSegment(), 0L, 4))
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, null, 0L, segB.rawSegment(), 0L, 4))
                 .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, null, 0L, 4))
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, segA.rawSegment(), 0L, null, 0L, 4))
                 .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, seg.rawSegment(), 0L, 0))
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, segA.rawSegment(), 0L, segB.rawSegment(), 0L, 0))
                 .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, seg.rawSegment(), 0L, 3))
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, segA.rawSegment(), 0L, segB.rawSegment(), 0L, -1))
                 .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, seg.rawSegment(), -4L, 4))
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, segA.rawSegment(), -4L, segB.rawSegment(), 0L, 4))
                 .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, query, seg.rawSegment(), 4L, 4))
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, segA.rawSegment(), 0L, segB.rawSegment(), -4L, 4))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, segA.rawSegment(), 4L, segB.rawSegment(), 0L, 4))
+                .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(DistanceFunction.EUCLIDEAN, segA.rawSegment(), 0L, segB.rawSegment(), 4L, 4))
                 .isInstanceOf(IllegalArgumentException.class);
         }
     }

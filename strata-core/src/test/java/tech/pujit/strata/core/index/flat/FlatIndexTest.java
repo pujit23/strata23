@@ -555,7 +555,10 @@ class FlatIndexTest {
             .isInstanceOf(ArithmeticException.class);
         try (OffHeapMemorySegment seg = new OffHeapMemorySegment(64)) {
             assertThatThrownBy(() -> VectorDistance.compute(
-                DistanceFunction.EUCLIDEAN, new float[4], seg.rawSegment(), Long.MAX_VALUE - 4, 4
+                DistanceFunction.EUCLIDEAN, seg.rawSegment(), Long.MAX_VALUE - 4, seg.rawSegment(), 0L, 4
+            )).isInstanceOf(ArithmeticException.class);
+            assertThatThrownBy(() -> VectorDistance.compute(
+                DistanceFunction.EUCLIDEAN, seg.rawSegment(), 0L, seg.rawSegment(), Long.MAX_VALUE - 4, 4
             )).isInstanceOf(ArithmeticException.class);
         }
     }

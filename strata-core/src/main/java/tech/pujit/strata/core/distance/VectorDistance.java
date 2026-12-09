@@ -43,79 +43,87 @@ public final class VectorDistance {
     }
 
     /**
-     * Compute distance between {@code query} and a vector stored in {@code segment} at {@code byteOffset}.
+     * Compute distance between two vectors stored in {@link MemorySegment} slices.
      */
     public static float compute(
         DistanceFunction function,
-        float[] query,
-        MemorySegment segment,
-        long byteOffset,
+        MemorySegment a,
+        long aOffset,
+        MemorySegment b,
+        long bOffset,
         int dim
     ) {
         if (function == null) {
             throw new IllegalArgumentException("DistanceFunction must not be null");
         }
-        if (query == null || segment == null) {
-            throw new IllegalArgumentException("Query and MemorySegment must not be null");
-        }
-        if (dim <= 0 || query.length != dim) {
-            throw new IllegalArgumentException("Vector dimension mismatch: " + query.length + " != " + dim);
+        if (dim <= 0) {
+            throw new IllegalArgumentException("Vector dimension must be positive: " + dim);
         }
         long requiredBytes = Math.multiplyExact((long) dim, Float.BYTES);
-        if (byteOffset < 0 || Math.addExact(byteOffset, requiredBytes) > segment.byteSize()) {
-            throw new IllegalArgumentException("MemorySegment slice out of bounds at offset " + byteOffset);
-        }
+        validateSlice(a, aOffset, requiredBytes);
+        validateSlice(b, bOffset, requiredBytes);
 
         return switch (function) {
-            case EUCLIDEAN -> squaredEuclidean(query, segment, byteOffset, dim);
-            case COSINE -> cosineDistance(query, segment, byteOffset, dim);
-            case DOT_PRODUCT -> -dotProduct(query, segment, byteOffset, dim);
+            case EUCLIDEAN -> squaredEuclidean(a, aOffset, b, bOffset, dim);
+            case COSINE -> cosineDistance(a, aOffset, b, bOffset, dim);
+            case DOT_PRODUCT -> -dotProduct(a, aOffset, b, bOffset, dim);
         };
     }
 
-    private static float dotProduct(float[] query, MemorySegment segment, long byteOffset, int dim) {
+    private static void validateSlice(MemorySegment segment, long byteOffset, long requiredBytes) {
+        if (segment == null) {
+            throw new IllegalArgumentException("MemorySegment must not be null");
+        }
+        if (byteOffset < 0 || Math.addExact(byteOffset, requiredBytes) > segment.byteSize()) {
+            throw new IllegalArgumentException("MemorySegment slice out of bounds at offset " + byteOffset);
+        }
+    }
+
+    private static float dotProduct(MemorySegment a, long aOffset, MemorySegment b, long bOffset, int dim) {
         int i = 0;
         int bound = SPECIES.loopBound(dim);
         FloatVector vsum = FloatVector.zero(SPECIES);
         for (; i < bound; i += SPECIES.length()) {
-            FloatVector va = FloatVector.fromArray(SPECIES, query, i);
-            FloatVector vb = FloatVector.fromMemorySegment(SPECIES, segment, byteOffset + (long) i * Float.BYTES, NATIVE_ORDER);
+            FloatVector va = FloatVector.fromMemorySegment(SPECIES, a, aOffset + (long) i * Float.BYTES, NATIVE_ORDER);
+            FloatVector vb = FloatVector.fromMemorySegment(SPECIES, b, bOffset + (long) i * Float.BYTES, NATIVE_ORDER);
             vsum = va.fma(vb, vsum);
         }
         float sum = vsum.reduceLanes(VectorOperators.ADD);
         for (; i < dim; i++) {
-            sum += query[i] * segment.get(ValueLayout.JAVA_FLOAT_UNALIGNED, byteOffset + (long) i * Float.BYTES);
+            sum += a.get(ValueLayout.JAVA_FLOAT_UNALIGNED, aOffset + (long) i * Float.BYTES)
+                * b.get(ValueLayout.JAVA_FLOAT_UNALIGNED, bOffset + (long) i * Float.BYTES);
         }
         return sum;
     }
 
-    private static float squaredEuclidean(float[] query, MemorySegment segment, long byteOffset, int dim) {
+    private static float squaredEuclidean(MemorySegment a, long aOffset, MemorySegment b, long bOffset, int dim) {
         int i = 0;
         int bound = SPECIES.loopBound(dim);
         FloatVector vsum = FloatVector.zero(SPECIES);
         for (; i < bound; i += SPECIES.length()) {
-            FloatVector va = FloatVector.fromArray(SPECIES, query, i);
-            FloatVector vb = FloatVector.fromMemorySegment(SPECIES, segment, byteOffset + (long) i * Float.BYTES, NATIVE_ORDER);
+            FloatVector va = FloatVector.fromMemorySegment(SPECIES, a, aOffset + (long) i * Float.BYTES, NATIVE_ORDER);
+            FloatVector vb = FloatVector.fromMemorySegment(SPECIES, b, bOffset + (long) i * Float.BYTES, NATIVE_ORDER);
             FloatVector diff = va.sub(vb);
             vsum = diff.fma(diff, vsum);
         }
         float sum = vsum.reduceLanes(VectorOperators.ADD);
         for (; i < dim; i++) {
-            float diff = query[i] - segment.get(ValueLayout.JAVA_FLOAT_UNALIGNED, byteOffset + (long) i * Float.BYTES);
+            float diff = a.get(ValueLayout.JAVA_FLOAT_UNALIGNED, aOffset + (long) i * Float.BYTES)
+                - b.get(ValueLayout.JAVA_FLOAT_UNALIGNED, bOffset + (long) i * Float.BYTES);
             sum += diff * diff;
         }
         return sum;
     }
 
-    private static float cosineDistance(float[] query, MemorySegment segment, long byteOffset, int dim) {
+    private static float cosineDistance(MemorySegment a, long aOffset, MemorySegment b, long bOffset, int dim) {
         int i = 0;
         int bound = SPECIES.loopBound(dim);
         FloatVector vdot = FloatVector.zero(SPECIES);
         FloatVector vna = FloatVector.zero(SPECIES);
         FloatVector vnb = FloatVector.zero(SPECIES);
         for (; i < bound; i += SPECIES.length()) {
-            FloatVector va = FloatVector.fromArray(SPECIES, query, i);
-            FloatVector vb = FloatVector.fromMemorySegment(SPECIES, segment, byteOffset + (long) i * Float.BYTES, NATIVE_ORDER);
+            FloatVector va = FloatVector.fromMemorySegment(SPECIES, a, aOffset + (long) i * Float.BYTES, NATIVE_ORDER);
+            FloatVector vb = FloatVector.fromMemorySegment(SPECIES, b, bOffset + (long) i * Float.BYTES, NATIVE_ORDER);
             vdot = va.fma(vb, vdot);
             vna = va.fma(va, vna);
             vnb = vb.fma(vb, vnb);
@@ -124,8 +132,8 @@ public final class VectorDistance {
         float normA = vna.reduceLanes(VectorOperators.ADD);
         float normB = vnb.reduceLanes(VectorOperators.ADD);
         for (; i < dim; i++) {
-            float aVal = query[i];
-            float bVal = segment.get(ValueLayout.JAVA_FLOAT_UNALIGNED, byteOffset + (long) i * Float.BYTES);
+            float aVal = a.get(ValueLayout.JAVA_FLOAT_UNALIGNED, aOffset + (long) i * Float.BYTES);
+            float bVal = b.get(ValueLayout.JAVA_FLOAT_UNALIGNED, bOffset + (long) i * Float.BYTES);
             dot += aVal * bVal;
             normA += aVal * aVal;
             normB += bVal * bVal;
