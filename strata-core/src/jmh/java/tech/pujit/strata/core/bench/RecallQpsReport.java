@@ -14,7 +14,7 @@ import java.util.Random;
 
 /**
  * Single-threaded recall-vs-QPS report comparing {@link HnswIndex} against {@link FlatIndex}.
- * Args: [m efConstruction numVectors numQueries dim seed] (defaults: 16 200 100000 1000 128 42).
+ * Args: [m efConstruction numVectors numQueries dim seed mode] (defaults: 16 200 100000 1000 128 42 uniform).
  *
  * <p>Run command (outside OneDrive after {@code .\gradlew.bat :strata-core:jmhJar}):
  * {@code java --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED -Xmx1g -cp strata-core-0.1.0-jmh.jar tech.pujit.strata.core.bench.RecallQpsReport}
@@ -34,13 +34,25 @@ public final class RecallQpsReport {
         int numQueries = args.length > 3 ? Integer.parseInt(args[3]) : 1_000;
         int dim = args.length > 4 ? Integer.parseInt(args[4]) : 128;
         long seed = args.length > 5 ? Long.parseLong(args[5]) : 42L;
+        String mode = args.length > 6 ? args[6] : "uniform";
 
         if (m < 2 || efConstruction < m || numVectors <= 0 || numQueries <= 0 || dim <= 0) {
             throw new IllegalArgumentException("Invalid RecallQpsReport arguments");
         }
+        if (!mode.equals("uniform") && !mode.equals("clustered")) {
+            throw new IllegalArgumentException("Unsupported dataset mode: " + mode);
+        }
         Random random = new Random(seed);
-        float[][] base = generateVectors(random, numVectors, dim);
-        float[][] queries = generateVectors(random, numQueries, dim);
+        float[][] base;
+        float[][] queries;
+        if (mode.equals("clustered")) {
+            float[][] centers = generateGaussian(random, 100, dim, 1.0f);
+            base = sampleMixture(random, centers, numVectors, dim, 0.25f);
+            queries = sampleMixture(random, centers, numQueries, dim, 0.25f);
+        } else {
+            base = generateVectors(random, numVectors, dim);
+            queries = generateVectors(random, numQueries, dim);
+        }
 
         try (FlatIndex flat = new FlatIndex(dim, DistanceFunction.EUCLIDEAN);
              HnswIndex hnsw = new HnswIndex(dim, DistanceFunction.EUCLIDEAN, m, efConstruction, 64, seed)) {
@@ -76,9 +88,12 @@ public final class RecallQpsReport {
             double flatQps = numQueries * 1e9 / flatNanos;
             double flatMeanMs = flatNanos / (numQueries * 1e6);
 
+            String datasetDesc = mode.equals("clustered")
+                ? "Synthetic clustered Gaussian mixture (100 clusters, intraStd=0.25, NOT SIFT1M)"
+                : "Synthetic uniform float[-1,1] (NOT real embeddings)";
             System.out.printf(Locale.ROOT,
-                "Dataset: Synthetic uniform float[-1,1] (NOT real embeddings) | N=%d, dim=%d, queries=%d, seed=%d%n",
-                numVectors, dim, numQueries, seed);
+                "Dataset: %s | N=%d, dim=%d, queries=%d, seed=%d%n",
+                datasetDesc, numVectors, dim, numQueries, seed);
             System.out.printf(Locale.ROOT,
                 "Config: distance=EUCLIDEAN, M=%d, efConstruction=%d, topK=%d, SIMD=%d-bit%n",
                 m, efConstruction, TOP_K, FloatVector.SPECIES_PREFERRED.vectorBitSize());
@@ -132,6 +147,27 @@ public final class RecallQpsReport {
             float[] v = out[i];
             for (int d = 0; d < dim; d++) {
                 v[d] = random.nextFloat() * 2.0f - 1.0f;
+            }
+        }
+        return out;
+    }
+
+    private static float[][] generateGaussian(Random random, int count, int dim, float std) {
+        float[][] out = new float[count][dim];
+        for (int i = 0; i < count; i++) {
+            for (int d = 0; d < dim; d++) {
+                out[i][d] = (float) (random.nextGaussian() * std);
+            }
+        }
+        return out;
+    }
+
+    private static float[][] sampleMixture(Random random, float[][] centers, int count, int dim, float intraStd) {
+        float[][] out = new float[count][dim];
+        for (int i = 0; i < count; i++) {
+            float[] center = centers[random.nextInt(centers.length)];
+            for (int d = 0; d < dim; d++) {
+                out[i][d] = center[d] + (float) (random.nextGaussian() * intraStd);
             }
         }
         return out;

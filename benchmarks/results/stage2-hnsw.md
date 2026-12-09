@@ -146,8 +146,27 @@ Single JVM per configuration on `N = 100,000, dim = 128, queries = 1,000, EUCLID
 
 ---
 
+## Diagnostic: Synthetic Clustered Data (Gaussian Mixture — Not Part of Stage 2 Gate)
+
+Separate single-run diagnostic (`e5476f0` + `clustered` mode in `RecallQpsReport`) to distinguish curse of dimensionality on uniform random data from an implementation bug in `HnswIndex` (Stage 2 gate verdict above remains **FAIL** on uniform random data):
+
+- **Command:** `C:\Users\user\.gradle\jdks\eclipse_adoptium-25-amd64-windows.2\bin\java.exe --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED -Xmx1g -cp strata-core-0.1.0-jmh.jar tech.pujit.strata.core.bench.RecallQpsReport 16 200 100000 1000 128 42 clustered` (built and run outside OneDrive)
+- **Dataset:** **Synthetic clustered** Gaussian mixture (`100` clusters with `N(0, 1)` centroids and `intraStd = 0.25`, `N = 100,000`, `dim = 128`, `1,000` queries, `topK = 10`, `EUCLIDEAN`, seed `42L`; **NOT SIFT-1M**)
+- **Config & Environment:** `M = 16, efConstruction = 200`, Temurin JDK `25.0.4.1+1-LTS`, `256`-bit SIMD, `i5-8250U` on AC power (`Best performance`, OneDrive paused)
+- **HNSW Build Time:** `27926.69 ms` | **FlatIndex QPS:** `177.00` (`5.6497 ms/query`)
+
+| `efSearch` | Tie-Aware Recall@10 | Plain Recall@10 | HNSW QPS | Mean Latency (ms) | Speedup vs Flat |
+|---:|---:|---:|---:|---:|---:|
+| 16 | 0.8004 | 0.8002 | 12889.59 | 0.0776 | 72.82x |
+| 32 | 0.9313 | 0.9312 | 8523.09 | 0.1173 | 48.15x |
+| 64 | 0.9878 | 0.9878 | 6106.08 | 0.1638 | 34.50x |
+| 128 | 0.9982 | 0.9982 | 4225.07 | 0.2367 | 23.87x |
+| 256 | 0.9998 | 0.9998 | 2916.50 | 0.3429 | 16.48x |
+
+---
+
 ## Plain-Words Reading
 
 1. Primitive binary heaps cleanly eliminated query-time `NodeDist`/`PriorityQueue` boxing and GC pressure, cutting HNSW build time by `20.2%` and boosting query QPS by `+34%` (`ef=256`) to `+107%` (`ef=16`), with bit-identical recall (`0.6712` tie-aware / `0.6705` plain at `ef=256`).
-2. The Stage 2 gate (`>= 0.95` recall AND `>= 5x` Flat QPS) **still fails** at every tested `efSearch`: on `100,000` i.i.d. uniform `[-1, 1]` vectors in `128` dimensions, distance contrast vanishes (curse of dimensionality), forcing `efSearch = 2048` (`0.87x` Flat QPS) just to reach `0.9690` recall — and even doubling degree (`M=32`) stays below `0.95` (`0.8700` at `ef=256, 2.55x`).
-3. Stopping further optimization after Attempt 1 (`1` of `3` allowed attempts, keeping `429 / 450` cumulative `src/main` lines): no CPU micro-optimization within `M=16, efConstruction=200` can raise recall on isotropic `128d` random data without changing the dataset (e.g., clustered SIFT-1M) or weakening the gate.
+2. The Stage 2 gate (`>= 0.95` recall AND `>= 5x` Flat QPS) **still fails** at every tested `efSearch` on uniform random vectors: on `100,000` i.i.d. uniform `[-1, 1]` vectors in `128` dimensions, distance contrast vanishes (curse of dimensionality), forcing `efSearch = 2048` (`0.87x` Flat QPS) just to reach `0.9690` recall — and even doubling degree (`M=32`) stays below `0.95` (`0.8700` at `ef=256, 2.55x`).
+3. On **synthetic clustered** 128D data (`100` Gaussian mixture clusters, `intraStd = 0.25`), the exact same `HnswIndex` reaches **`0.9878` recall@10 at `34.50x` `FlatIndex` QPS (`efSearch = 64`)** and **`0.9998` recall@10 at `16.48x` `FlatIndex` QPS (`efSearch = 256`)**, confirming the uniform-random gate failure is driven by unstructured random vector geometry rather than an HNSW bug. Stopping optimization after Attempt 1 (`1` of `3` attempts, `429 / 450` cumulative `src/main` lines).
