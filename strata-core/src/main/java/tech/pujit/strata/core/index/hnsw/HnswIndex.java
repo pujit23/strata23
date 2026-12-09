@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.PriorityQueue;
 import java.util.SplittableRandom;
 
 /**
@@ -52,6 +51,8 @@ public class HnswIndex implements VectorIndex {
     private int[][][] neighbors;
     private int[][] neighborCounts;
     private int[] visitedEpoch;
+    private int[] candN = new int[256], resN = new int[256];
+    private float[] candD = new float[256], resD = new float[256];
     private int currentEpoch;
     private int capacity;
     private int size;
@@ -146,17 +147,21 @@ public class HnswIndex implements VectorIndex {
         int currObj = entryPoint;
         // Greedy descent above target level (deliberate simplification: single best candidate)
         for (int lc = maxLevel; lc > level; lc--) {
-            currObj = searchLayer(raw, offsetBytes, currObj, 1, lc).getFirst().nodeId();
+            searchLayer(raw, offsetBytes, currObj, 1, lc);
+            currObj = resN[0];
         }
         for (int lc = Math.min(level, maxLevel); lc >= 0; lc--) {
-            List<NodeDist> candidates = searchLayer(raw, offsetBytes, currObj, efConstruction, lc);
+            int candCount = searchLayer(raw, offsetBytes, currObj, efConstruction, lc);
+            int nextCurr = resN[0];
+            List<NodeDist> candidates = new ArrayList<>(candCount);
+            for (int i = 0; i < candCount; i++) candidates.add(new NodeDist(resN[i], pointIds[resN[i]], resD[i]));
             int[] selected = selectNeighborsHeuristic(candidates, m);
             System.arraycopy(selected, 0, neighbors[nodeId][lc], 0, selected.length);
             neighborCounts[nodeId][lc] = selected.length;
             for (int nb : selected) {
                 addReverseLink(raw, nb, lc, nodeId);
             }
-            currObj = candidates.getFirst().nodeId();
+            currObj = nextCurr;
         }
         if (level > maxLevel) {
             entryPoint = nodeId;
@@ -185,14 +190,14 @@ public class HnswIndex implements VectorIndex {
         MemorySegment querySeg = queryScratch.rawSegment();
         int currObj = entryPoint;
         for (int lc = maxLevel; lc >= 1; lc--) {
-            currObj = searchLayer(querySeg, 0L, currObj, 1, lc).getFirst().nodeId();
+            searchLayer(querySeg, 0L, currObj, 1, lc);
+            currObj = resN[0];
         }
-        List<NodeDist> nearest = searchLayer(querySeg, 0L, currObj, Math.max(efSearch, topK), 0);
-        int resultCount = Math.min(topK, nearest.size());
+        int nearCount = searchLayer(querySeg, 0L, currObj, Math.max(efSearch, topK), 0);
+        int resultCount = Math.min(topK, nearCount);
         List<SearchResult> results = new ArrayList<>(resultCount);
         for (int i = 0; i < resultCount; i++) {
-            NodeDist nd = nearest.get(i);
-            results.add(new SearchResult(nd.pointId(), nd.distance()));
+            results.add(new SearchResult(pointIds[resN[i]], resD[i]));
         }
         return results;
     }
@@ -211,49 +216,76 @@ public class HnswIndex implements VectorIndex {
                 neighbors = null;
                 neighborCounts = null;
                 visitedEpoch = null;
+                candN = null; resN = null; candD = null; resD = null;
                 size = 0;
             }
         }
     }
 
-    private List<NodeDist> searchLayer(MemorySegment qSeg, long qOff, int enterNode, int ef, int layer) {
+    private int searchLayer(MemorySegment qSeg, long qOff, int enterNode, int ef, int layer) {
+        int maxRes = Math.min(ef, size);
+        if (resN.length < maxRes) { resN = new int[maxRes]; resD = new float[maxRes]; }
         int epoch = nextEpoch();
         MemorySegment raw = vectors.rawSegment();
         visitedEpoch[enterNode] = epoch;
         float enterDist = VectorDistance.compute(distanceFunction, qSeg, qOff, raw, (long) enterNode * strideBytes, dimension);
-        NodeDist start = new NodeDist(enterNode, pointIds[enterNode], enterDist);
-        PriorityQueue<NodeDist> candidates = new PriorityQueue<>();
-        PriorityQueue<NodeDist> results = new PriorityQueue<>(Collections.reverseOrder());
-        candidates.add(start);
-        results.add(start);
-
-        while (!candidates.isEmpty()) {
-            NodeDist curr = candidates.poll();
-            if (results.size() >= ef && curr.distance() > results.peek().distance()) {
-                break;
-            }
-            int[] nbs = neighbors[curr.nodeId()][layer];
-            int count = neighborCounts[curr.nodeId()][layer];
+        candN[0] = enterNode; candD[0] = enterDist; int cLen = 1;
+        resN[0] = enterNode; resD[0] = enterDist; int rLen = 1;
+        while (cLen > 0) {
+            int cNode = candN[0]; float cDist = candD[0];
+            candN[0] = candN[--cLen]; candD[0] = candD[cLen];
+            if (cLen > 0) siftDown(candN, candD, 0, cLen, true);
+            if (rLen >= ef && cDist > resD[0]) break;
+            int[] nbs = neighbors[cNode][layer];
+            int count = neighborCounts[cNode][layer];
             for (int i = 0; i < count; i++) {
                 int nb = nbs[i];
-                if (visitedEpoch[nb] == epoch) {
-                    continue;
-                }
+                if (visitedEpoch[nb] == epoch) continue;
                 visitedEpoch[nb] = epoch;
                 float dist = VectorDistance.compute(distanceFunction, qSeg, qOff, raw, (long) nb * strideBytes, dimension);
-                if (results.size() < ef || compareCandidate(dist, pointIds[nb], results.peek()) < 0) {
-                    NodeDist next = new NodeDist(nb, pointIds[nb], dist);
-                    candidates.add(next);
-                    results.add(next);
-                    if (results.size() > ef) {
-                        results.poll();
+                if (rLen < ef || higher(dist, nb, resD[0], resN[0], true)) {
+                    if (cLen == candN.length) {
+                        int nl = candN.length > MAX_ARRAY_CAPACITY / 2 ? MAX_ARRAY_CAPACITY : candN.length * 2;
+                        candN = Arrays.copyOf(candN, nl); candD = Arrays.copyOf(candD, nl);
                     }
+                    candN[cLen] = nb; candD[cLen] = dist; siftUp(candN, candD, cLen++, true);
+                    if (rLen < ef) { resN[rLen] = nb; resD[rLen] = dist; siftUp(resN, resD, rLen++, false); }
+                    else { resN[0] = nb; resD[0] = dist; siftDown(resN, resD, 0, rLen, false); }
                 }
             }
         }
-        List<NodeDist> sorted = new ArrayList<>(results);
-        Collections.sort(sorted);
-        return sorted;
+        for (int i = rLen - 1; i > 0; i--) {
+            int tn = resN[0]; float td = resD[0]; resN[0] = resN[i]; resD[0] = resD[i]; resN[i] = tn; resD[i] = td;
+            siftDown(resN, resD, 0, i, false);
+        }
+        return rLen;
+    }
+
+    private boolean higher(float d1, int n1, float d2, int n2, boolean min) {
+        int c = Float.compare(d1, d2);
+        if (c == 0) c = Long.compare(pointIds[n1], pointIds[n2]);
+        return min ? c < 0 : c > 0;
+    }
+
+    private void siftUp(int[] nodes, float[] dists, int idx, boolean min) {
+        int n = nodes[idx]; float d = dists[idx];
+        while (idx > 0) {
+            int p = (idx - 1) >>> 1;
+            if (!higher(d, n, dists[p], nodes[p], min)) break;
+            nodes[idx] = nodes[p]; dists[idx] = dists[p]; idx = p;
+        }
+        nodes[idx] = n; dists[idx] = d;
+    }
+
+    private void siftDown(int[] nodes, float[] dists, int idx, int len, boolean min) {
+        int n = nodes[idx]; float d = dists[idx];
+        while ((idx << 1) + 1 < len) {
+            int ch = (idx << 1) + 1;
+            if (ch + 1 < len && higher(dists[ch + 1], nodes[ch + 1], dists[ch], nodes[ch], min)) ch++;
+            if (!higher(dists[ch], nodes[ch], d, n, min)) break;
+            nodes[idx] = nodes[ch]; dists[idx] = dists[ch]; idx = ch;
+        }
+        nodes[idx] = n; dists[idx] = d;
     }
 
     private int[] selectNeighborsHeuristic(List<NodeDist> candidates, int limit) {
