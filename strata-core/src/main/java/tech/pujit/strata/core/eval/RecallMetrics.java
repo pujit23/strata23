@@ -48,5 +48,40 @@ public final class RecallMetrics {
         }
         return (double) hits / expectedIds.size();
     }
+
+    /**
+     * Computes tie-aware Recall@K using a caller-supplied, metric-specific boundary tolerance.
+     */
+    public static double recallAtKTieAware(List<SearchResult> expected, List<SearchResult> actual, int k, double tolerance) {
+        if (expected == null || actual == null || k <= 0 || !Double.isFinite(tolerance) || tolerance < 0.0) {
+            throw new IllegalArgumentException("Invalid recallAtKTieAware arguments");
+        }
+        if (expected.isEmpty() || actual.isEmpty()) {
+            return 0.0;
+        }
+        int expLimit = Math.min(k, expected.size()), actLimit = Math.min(k, actual.size());
+        double kthScore = expected.get(expLimit - 1).score();
+        Set<Long> expIds = new HashSet<>(expLimit);
+        for (int i = 0; i < expLimit; i++) {
+            expIds.add(expected.get(i).pointId());
+        }
+        Set<Long> matchedExp = new HashSet<>(expLimit), tiedAct = new HashSet<>(actLimit);
+        for (int i = 0; i < actLimit; i++) {
+            SearchResult r = actual.get(i);
+            if (expIds.contains(r.pointId())) {
+                matchedExp.add(r.pointId());
+            } else if (Math.abs((double) r.score() - kthScore) <= tolerance) {
+                tiedAct.add(r.pointId());
+            }
+        }
+        int tieSlots = 0;
+        for (int i = 0; i < expLimit; i++) {
+            if (!matchedExp.contains(expected.get(i).pointId())
+                    && Math.abs((double) expected.get(i).score() - kthScore) <= tolerance) {
+                tieSlots++;
+            }
+        }
+        return (double) Math.min(expIds.size(), matchedExp.size() + Math.min(tieSlots, tiedAct.size())) / expIds.size();
+    }
 }
 

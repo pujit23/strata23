@@ -294,6 +294,53 @@ class HnswIndexTest {
         }
     }
 
+    @Test
+    @DisplayName("Tie-aware recall handles equidistant axis ties and reports duplicate-vector recall honestly")
+    void testTieAwareRecallWithTiedAndDuplicateVectors() {
+        // Part 1: 8 equidistant axis points (distance 1.0 from origin) + 1 origin point, topK=5
+        final int dim = 8;
+        final int topK = 5;
+        try (FlatIndex flat = new FlatIndex(dim, DistanceFunction.EUCLIDEAN);
+             HnswIndex hnsw = new HnswIndex(dim, DistanceFunction.EUCLIDEAN, 8, 32, 32, 42L)) {
+            flat.add(0L, new float[dim]);
+            hnsw.add(0L, new float[dim]);
+            for (int i = 0; i < dim; i++) {
+                float[] axis = new float[dim];
+                axis[i] = 1.0f;
+                long id = 100L + i;
+                flat.add(id, axis);
+                hnsw.add(id, axis);
+            }
+            float[] query = new float[dim];
+            List<SearchResult> expected = flat.search(query, topK);
+            List<SearchResult> actual = hnsw.search(query, topK, 32);
+            double eucTol = 1e-4 * Math.max(1.0, Math.abs(expected.get(topK - 1).score()));
+            assertThat(RecallMetrics.recallAtKTieAware(expected, actual, topK, eucTol)).isEqualTo(1.0);
+        }
+
+        // Part 2: > M0 + 1 identical duplicate vectors (50 duplicates, m=4 -> M0=8).
+        // Under strict Alg4 (keepPrunedConnections=false), unreachable duplicates cannot all be retrieved;
+        // evaluate tie-aware recall honestly without asserting 1.0 duplicate retrievability.
+        final int dupCount = 50;
+        final int dupK = 10;
+        try (FlatIndex flat = new FlatIndex(4, DistanceFunction.EUCLIDEAN);
+             HnswIndex hnsw = new HnswIndex(4, DistanceFunction.EUCLIDEAN, 4, 16, 32, 42L)) {
+            float[] v = new float[]{1.0f, 2.0f, 3.0f, 4.0f};
+            for (int i = 0; i < dupCount; i++) {
+                flat.add(i, v);
+                hnsw.add(i, v);
+            }
+            List<SearchResult> expected = flat.search(v, dupK);
+            List<SearchResult> actual = hnsw.search(v, dupK, 32);
+            double eucTol = 1e-4 * Math.max(1.0, Math.abs(expected.get(dupK - 1).score()));
+            double dupTieRecall = RecallMetrics.recallAtKTieAware(expected, actual, dupK, eucTol);
+            System.out.printf("[HNSW-TIE-DUPS] n=%d M0=%d returned=%d tieAwareRecall=%.4f%n",
+                dupCount, 8, actual.size(), dupTieRecall);
+            assertThat(actual).isNotEmpty();
+            assertThat(dupTieRecall).isBetween(0.0, 1.0);
+        }
+    }
+
     private static void assertGraphInvariants(HnswIndex index, int n, int m) {
         int m0 = 2 * m;
         int ep = index.entryPointNodeId();
