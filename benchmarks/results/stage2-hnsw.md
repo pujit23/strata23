@@ -172,3 +172,51 @@ Separate single-run diagnostic (`e5476f0` + `clustered` mode in `RecallQpsReport
 1. Primitive binary heaps cleanly eliminated query-time `NodeDist`/`PriorityQueue` boxing and GC pressure, cutting HNSW build time by `20.2%` and boosting query QPS by `+34%` (`ef=256`) to `+107%` (`ef=16`), with bit-identical recall (`0.6712` tie-aware / `0.6705` plain at `ef=256`).
 2. The Stage 2 gate (`>= 0.95` recall AND `>= 5x` Flat QPS) **still fails** at every tested `efSearch` on uniform random vectors: on `100,000` i.i.d. uniform `[-1, 1]` vectors in `128` dimensions, distance contrast vanishes (curse of dimensionality), forcing `efSearch = 2048` (`0.87x` Flat QPS) just to reach `0.9690` recall — and even doubling degree (`M=32`) stays below `0.95` (`0.8700` at `ef=256, 2.55x`).
 3. On **synthetic clustered** 128D data (`100` Gaussian mixture clusters, `intraStd = 0.25`), the exact same `HnswIndex` reaches **`0.9878` recall@10 at `34.50x` `FlatIndex` QPS (`efSearch = 64`)** and **`0.9998` recall@10 at `16.48x` `FlatIndex` QPS (`efSearch = 256`)**, confirming the uniform-random gate failure is driven by unstructured random vector geometry rather than an HNSW bug. Stopping optimization after Attempt 1 (`1` of `3` attempts, `429 / 450` cumulative `src/main` lines).
+
+---
+
+## Real-Data SIFT1M Validation — Track A (`100k` Prefix Subset, `-Xmx1g`)
+
+Real SIFT1M validation run against `e5476f0` (`HnswIndex` unchanged, `0` `src/main` changes) using streaming `FvecsReader` ingestion and `flat.close()` before building `HnswIndex` (original synthetic uniform-random Stage 2 gate **FAIL** above remains unchanged):
+
+- **Date / Code:** `2026-12-10` on branch `stage-2b/sift` (`HnswIndex` from `8b9d725` / `e5476f0`)
+- **Command (built & run in `%TEMP%\strata-sift` outside OneDrive):**
+  `C:\Users\user\.gradle\jdks\eclipse_adoptium-25-amd64-windows.2\bin\java.exe --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED -Xmx1g -cp strata-core-0.1.0-jmh.jar tech.pujit.strata.core.bench.RecallQpsReport 16 200 100000 1000 128 42 sift C:\data\sift\sift`
+- **Dataset:** Real **SIFT1M prefix subset** (`N = 100,000` vectors from `sift_base.fvecs`, first `1,000` queries from `sift_query.fvecs`, `dim = 128`, `EUCLIDEAN` L2², `M = 16`, `efConstruction = 200`, seed `42L`, `256`-bit SIMD, `-Xmx1g`).
+- **Reference Used:** **`FlatIndex` exact top-10 reference** over the loaded `100,000`-vector prefix (not `sift_groundtruth.ivecs`, which applies only to the full `1,000,000` dataset).
+- **Reader Self-Check:** `FvecsReaderVerifier` ran cleanly (`[FVECS-VERIFY] All 12 reader validation checks passed.`).
+
+### Individual Runs (`n = 3` Separate JVMs)
+
+- **Run 1:** HNSW build `48107.15 ms` | FlatIndex `140.30 QPS` (`7.1276 ms`)
+  - `ef=16`: tie `0.8745`, plain `0.8744`, `13624.11 QPS` (`0.0734 ms`, `97.11x`)
+  - `ef=32`: tie `0.9528`, plain `0.9528`, `8701.49 QPS` (`0.1149 ms`, `62.02x`)
+  - `ef=64`: tie `0.9883`, plain `0.9883`, `4097.72 QPS` (`0.2440 ms`, `29.21x`)
+  - `ef=128`: tie `0.9980`, plain `0.9980`, `2936.92 QPS` (`0.3405 ms`, `20.93x`)
+  - `ef=256`: tie `0.9998`, plain `0.9998`, `1619.03 QPS` (`0.6177 ms`, `11.54x`)
+- **Run 2:** HNSW build `45048.69 ms` | FlatIndex `162.22 QPS` (`6.1645 ms`)
+  - `ef=16`: tie `0.8745`, plain `0.8744`, `4013.70 QPS` (`0.2491 ms`, `24.74x`)
+  - `ef=32`: tie `0.9528`, plain `0.9528`, `3566.72 QPS` (`0.2804 ms`, `21.99x`)
+  - `ef=64`: tie `0.9883`, plain `0.9883`, `2129.44 QPS` (`0.4696 ms`, `13.13x`)
+  - `ef=128`: tie `0.9980`, plain `0.9980`, `1299.22 QPS` (`0.7697 ms`, `8.01x`)
+  - `ef=256`: tie `0.9998`, plain `0.9998`, `1171.35 QPS` (`0.8537 ms`, `7.22x`)
+- **Run 3:** HNSW build `46549.95 ms` | FlatIndex `121.53 QPS` (`8.2284 ms`)
+  - `ef=16`: tie `0.8745`, plain `0.8744`, `11530.06 QPS` (`0.0867 ms`, `94.87x`)
+  - `ef=32`: tie `0.9528`, plain `0.9528`, `7068.16 QPS` (`0.1415 ms`, `58.16x`)
+  - `ef=64`: tie `0.9883`, plain `0.9883`, `4070.92 QPS` (`0.2456 ms`, `33.50x`)
+  - `ef=128`: tie `0.9980`, plain `0.9980`, `2606.42 QPS` (`0.3837 ms`, `21.45x`)
+  - `ef=256`: tie `0.9998`, plain `0.9998`, `1314.88 QPS` (`0.7605 ms`, `10.82x`)
+
+### Track A Summary (Mean ± Sample SD, `n = 3`) & Gate Judgment
+
+- **HNSW Build Time:** `46568.60 ± 1529.32 ms`
+- **FlatIndex QPS:** `141.35 ± 20.37` (`7.1735 ± 1.0327 ms/query`)
+- **Gate Result on SIFT1M Track A (`100k` prefix, `-Xmx1g`, judged on the means):** **PASS** at smallest passing **`efSearch = 32`** (`Recall@10 = 0.9528 >= 0.95` and `47.39x >= 5x` FlatIndex QPS; individual-run `ef=32` speedups ranged `21.99x–62.02x`).
+
+| `efSearch` | Tie-Aware Recall@10 | Plain Recall@10 | HNSW QPS (Mean ± SD) | Mean Latency (ms ± SD) | Speedup vs Flat (Mean ± SD) |
+|---:|---:|---:|---:|---:|---:|
+| 16 | 0.8745 ± 0.0000 | 0.8744 ± 0.0000 | 9722.62 ± 5053.72 | 0.1364 ± 0.0978 | 72.24x ± 41.15x |
+| 32 | 0.9528 ± 0.0000 | 0.9528 ± 0.0000 | 6445.46 ± 2623.41 | 0.1789 ± 0.0889 | 47.39x ± 22.08x |
+| 64 | 0.9883 ± 0.0000 | 0.9883 ± 0.0000 | 3432.69 ± 1128.73 | 0.3197 ± 0.1298 | 25.28x ± 10.74x |
+| 128 | 0.9980 ± 0.0000 | 0.9980 ± 0.0000 | 2280.85 ± 866.03 | 0.4980 ± 0.2363 | 16.80x ± 7.61x |
+| 256 | 0.9998 ± 0.0000 | 0.9998 ± 0.0000 | 1368.42 ± 228.59 | 0.7440 ± 0.1189 | 9.86x ± 2.31x |
