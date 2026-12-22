@@ -4,11 +4,10 @@
 [![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](STRATA_VERSION)
 [![Java](https://img.shields.io/badge/Java-25%20(Vector%20API)-orange.svg)](https://openjdk.org/)
 
-still building it...:)
 A from-scratch, single-node, filter-aware vector database core written in Java 25 using the Java Vector API (`jdk.incubator.vector`) and Foreign Function & Memory (FFM) API.
 
 Status: Stage 2 `HnswIndex` is implemented and invariant/recall tested, while PQ, durability (WAL), and typed filters remain planned.
-CI runs on 512-bit vectors (GitHub runner); local development and all benchmarks use 256-bit (AVX2).
+CI runs on 512-bit vectors (observed in GitHub Actions log: `[SIMD] FloatVector.SPECIES_PREFERRED.vectorBitSize()=512`); local development and all benchmarks use 256-bit (AVX2).
 
 - **Gate Results (`Recall@10 >= 0.95` and `>= 5x` `FlatIndex` QPS, `M = 16, efConstruction = 200, dim = 128, EUCLIDEAN`):**
   - **Uniform random `N = 100k`:** **FAIL** (best recall `0.67` at `efSearch = 256`, `~4x`).

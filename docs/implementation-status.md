@@ -18,7 +18,7 @@ Status labels:
 
 | Subsystem | Module | Status | Notes |
 |---|---|---|---|
-| **Gradle Multi-Module Build & CI** | Root / `.github/workflows/ci.yml` | **Implemented / Tested** | Gradle 9.1.0, Java 25 toolchain, `--add-modules jdk.incubator.vector`, `--enable-native-access=ALL-UNNAMED`. |
+| **Gradle Multi-Module Build & CI** | Root / `.github/workflows/ci.yml` | **Implemented / Tested** | Gradle 9.1.0, Java 25 toolchain, `--add-modules jdk.incubator.vector`, `--enable-native-access=ALL-UNNAMED`; 512-bit vectors observed in GitHub Actions CI log (`[SIMD] FloatVector.SPECIES_PREFERRED.vectorBitSize()=512`), local benchmarks run on 256-bit AVX2. |
 | **Vector Distance Kernels** | `strata-core` (`VectorDistance`, `ScalarDistance`) | **Implemented / Tested** | L2², Cosine, negated Dot Product over `float[]` and `MemorySegment`-vs-`MemorySegment` (`VectorDistanceTest`: 10 tests; `ScalarDifferentialTest`: 163 tests; `DistancePropertiesTest`: 4 jqwik property tests). |
 | **Search Result Ordering** | `strata-core` (`SearchResult`) | **Implemented / Tested** | Ascending distance score, tie-breaking by ascending `pointId` (`SearchResultTest`: 3 tests). |
 | **Off-Heap FFM Wrapper** | `strata-core` (`OffHeapMemorySegment`) | **Implemented / Tested** | Shared `Arena` with 64-byte alignment, bulk `MemorySegment.copy`, idempotent `close()`, and allocation-failure cleanup (exercised across `VectorDistanceTest`, `ScalarDifferentialTest`, `FlatIndexTest`, `HnswIndexTest`). |
