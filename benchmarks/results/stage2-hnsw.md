@@ -1,5 +1,13 @@
 # STRATA Stage 2 HNSW Benchmarks (`WP4`)
 
+## Summary
+
+- **Uniform Random Gate (`N = 100,000, dim = 128, EUCLIDEAN`):** **FAIL** (best recall `0.6712` tie-aware / `0.6705` plain at `efSearch = 256`, `4.22x` `FlatIndex` QPS).
+- **Synthetic Clustered Diagnostic (`100` clusters, single run):** `0.9878` Recall@10 at `34.50x` `FlatIndex` QPS (`efSearch = 64`; diagnostic only, not a gate pass).
+- **SIFT1M `100k` Prefix (`1,000` queries, `FlatIndex`-over-prefix reference, `-Xmx1g`):** **PASS** at `efSearch = 32` (`0.9528` Recall@10 — narrow margin above `0.95`; `efSearch = 64` gives `0.9883`; `21.99x–62.02x` across 3 runs, mean `47.39x`). The owner accepted this SIFT1M run as the Stage 2 gate (while recording that the original gate text was defined on synthetic data).
+
+---
+
 ## Environment & Measurement Conditions
 
 - **Date:** `2026-12-09`
@@ -63,6 +71,8 @@ Config: `M = 16, efConstruction = 200, N = 100,000, dim = 128, queries = 1,000, 
 | 64 | 0.3465 ± 0.0000 | 0.3459 ± 0.0000 | 1822.54 ± 219.54 | 13.15x ± 1.33x |
 | 128 | 0.5041 ± 0.0000 | 0.5033 ± 0.0000 | 1155.42 ± 193.63 | 8.32x ± 1.14x |
 | 256 | 0.6712 ± 0.0000 | 0.6705 ± 0.0000 | 579.01 ± 99.67 | 4.22x ± 1.00x |
+
+*(Recall@10 is identical across runs (`± 0.0000`) because seed, graph, and queries are fixed, so the zero reflects determinism, not stability; recall sampling noise from 1,000 queries is not captured.)*
 
 ---
 
@@ -129,6 +139,8 @@ Single JVM per configuration on `N = 100,000, dim = 128, queries = 1,000, EUCLID
 | 64 | 0.3465 ± 0.0000 | 0.3459 ± 0.0000 | 2722.73 ± 193.42 | +49.4% | 14.74x ± 0.81x |
 | 128 | 0.5041 ± 0.0000 | 0.5033 ± 0.0000 | 1543.48 ± 11.38 | +33.6% | 8.36x ± 0.16x |
 | 256 | 0.6712 ± 0.0000 | 0.6705 ± 0.0000 | 779.04 ± 46.29 | +34.5% | 4.22x ± 0.28x |
+
+*(Recall@10 is identical across runs (`± 0.0000`) because seed, graph, and queries are fixed, so the zero reflects determinism, not stability; recall sampling noise from 1,000 queries is not captured.)*
 
 ---
 
@@ -220,3 +232,5 @@ Real SIFT1M validation run against `e5476f0` (`HnswIndex` unchanged, `0` `src/ma
 | 64 | 0.9883 ± 0.0000 | 0.9883 ± 0.0000 | 3432.69 ± 1128.73 | 0.3197 ± 0.1298 | 25.28x ± 10.74x |
 | 128 | 0.9980 ± 0.0000 | 0.9980 ± 0.0000 | 2280.85 ± 866.03 | 0.4980 ± 0.2363 | 16.80x ± 7.61x |
 | 256 | 0.9998 ± 0.0000 | 0.9998 ± 0.0000 | 1368.42 ± 228.59 | 0.7440 ± 0.1189 | 9.86x ± 2.31x |
+
+*(Recall@10 is identical across runs (`± 0.0000`) because seed, graph, and queries are fixed, so the zero reflects determinism, not stability; recall sampling noise from 1,000 queries is not captured.)*

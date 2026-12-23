@@ -6,5 +6,5 @@ This directory stores reproducible benchmark result datasets, raw latency distri
 
 As per architectural correctness standards:
 - No fabricated, synthetic, or mock measurements are committed.
-- All numbers recorded here must originate from verified automated JMH benchmark runs (`./gradlew :strata-core:jmh` or direct `java -jar` JMH invocations with recorded flags).
-- Real results will be committed following Phase 1 & 2 baseline evaluations.
+- All numbers recorded here must originate from verified automated JMH runs (`./gradlew :strata-core:jmh`) or direct `strata-core-0.1.0-jmh.jar` harness invocations (`RecallQpsReport`, `PqReport`) with recorded flags.
+- Recorded Stage 1–3 reports: [stage1-baseline.md](stage1-baseline.md), [stage2-hnsw.md](stage2-hnsw.md), and [stage3-pq.md](stage3-pq.md).
