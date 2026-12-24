@@ -23,6 +23,10 @@ public final class WalReader {
     private WalReader() {
     }
 
+    /**
+     * Scans a WAL file sequentially. Call only when no writer is open on {@code path};
+     * recovery paths holding an active lock must use {@link #scanChannel}.
+     */
     public static ScanResult scan(Path path, int expectedDim, Consumer<Entry> consumer) throws IOException {
         if (path == null || consumer == null) {
             throw new IllegalArgumentException("Path and consumer must not be null");
