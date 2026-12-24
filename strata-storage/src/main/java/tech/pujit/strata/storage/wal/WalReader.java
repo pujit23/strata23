@@ -46,6 +46,13 @@ public final class WalReader {
     /** Scans a locked WAL channel accepting v1 (firstLsn=1) and v2 (firstLsn>=1) headers. */
     public static ScanResult scanChannel(FileChannel ch, int expectedDim, long expectedFirstLsn, Consumer<Entry> consumer)
         throws IOException {
+        return scanChannel(ch, expectedDim, expectedFirstLsn, expectedFirstLsn > 0L, consumer);
+    }
+
+    /** Scans a locked WAL channel with explicit control over 8-byte torn {@code v2} header acceptance. */
+    public static ScanResult scanChannel(
+        FileChannel ch, int expectedDim, long expectedFirstLsn, boolean allow8ByteTornV2, Consumer<Entry> consumer
+    ) throws IOException {
         if (ch == null || consumer == null || expectedDim < 0 || expectedFirstLsn < 0L) {
             throw new IllegalArgumentException("Invalid scanChannel argument");
         }
@@ -57,7 +64,7 @@ public final class WalReader {
             verifyTornPrefix(ch, (int) fileSize);
             return new ScanResult(0L, 0L, true);
         }
-        HeaderInfo hdr = readHeaderInfoOrTornV2(ch, fileSize, expectedFirstLsn > 0L);
+        HeaderInfo hdr = readHeaderInfoOrTornV2(ch, fileSize, allow8ByteTornV2);
         if (hdr == null) {
             return new ScanResult(0L, 0L, true);
         }

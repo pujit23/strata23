@@ -1,5 +1,6 @@
 package tech.pujit.strata.storage.segment;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,8 +16,10 @@ import tech.pujit.strata.storage.wal.WalWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -386,6 +389,88 @@ class SegmentedDurableIndexTest {
             assertThat(afterSeal.size()).isEqualTo(100L);
             assertThat(afterSeal.segmentCount()).isEqualTo(2);
             assertThat(afterSeal.checkpointLsn()).isEqualTo(100L);
+        }
+    }
+
+    @Test
+    @DisplayName("Unlisted orphan v2 WAL truncated at every byte 0..15 cleans up on open(), recovers pre-seal state, and supports subsequent add/reopen")
+    void unlistedOrphanV2WalTruncatedEveryByteCleansUpAndRecovers() throws IOException {
+        Path base = tempDir.resolve("orphan-v2-base");
+        try (SegmentedDurableIndex idx = SegmentedDurableIndex.open(base, 2, DistanceFunction.EUCLIDEAN, false, 0)) {
+            idx.add(1L, new float[]{1.0f, 0.0f});
+            idx.add(2L, new float[]{5.0f, 0.0f});
+            assertThat(idx.seal()).isTrue();
+        }
+        Path hdrSrc = tempDir.resolve("hdr16.log");
+        WalWriter.openV2(hdrSrc, 99L, false).close();
+        byte[] hdr16 = Files.readAllBytes(hdrSrc);
+
+        for (int len = 0; len < hdr16.length; len++) {
+            Path sub = tempDir.resolve("orphan-v2-" + len);
+            Files.createDirectories(sub);
+            try (Stream<Path> s = Files.list(base)) {
+                for (Path p : s.toList()) {
+                    if (Files.isRegularFile(p)) {
+                        Files.copy(p, sub.resolve(p.getFileName()));
+                    }
+                }
+            }
+            Path orphanWal = sub.resolve("wal-000009.log");
+            Files.write(orphanWal, Arrays.copyOf(hdr16, len));
+
+            try (SegmentedDurableIndex reopened = SegmentedDurableIndex.open(sub, 2, DistanceFunction.EUCLIDEAN, false, 0)) {
+                assertThat(Files.exists(orphanWal)).isFalse();
+                assertThat(reopened.size()).isEqualTo(2L);
+                assertThat(reopened.segmentCount()).isEqualTo(1);
+                assertThat(reopened.search(new float[]{0.0f, 0.0f}, 2))
+                    .extracting(SearchResult::pointId).containsExactly(1L, 2L);
+                reopened.add(3L, new float[]{0.5f, 0.0f});
+            }
+            try (SegmentedDurableIndex afterAdd = SegmentedDurableIndex.open(sub, 2, DistanceFunction.EUCLIDEAN, false, 0)) {
+                assertThat(afterAdd.size()).isEqualTo(3L);
+                assertThat(afterAdd.openedReplayedRecords()).isEqualTo(1L);
+                assertThat(afterAdd.search(new float[]{0.0f, 0.0f}, 3))
+                    .extracting(SearchResult::pointId).containsExactly(3L, 1L, 2L);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("open() failure during orphan deletion closes attached WalWriter and releases FileLock (platform permitting)")
+    void openFailureAfterWalAttachReleasesAttachedWalAndLock() throws IOException {
+        Path probe = tempDir.resolve("delete-probe.tmp");
+        Files.write(probe, new byte[]{1});
+        boolean readOnlyBlocksDelete = false;
+        if (probe.toFile().setReadOnly()) {
+            try {
+                Files.deleteIfExists(probe);
+            } catch (IOException expected) {
+                readOnlyBlocksDelete = true;
+            }
+        }
+        if (Files.exists(probe)) {
+            probe.toFile().setWritable(true);
+            Files.deleteIfExists(probe);
+        }
+        Assumptions.assumeTrue(readOnlyBlocksDelete, "Platform allows deleting read-only files; P1 unlink-failure path skipped");
+
+        Path dir = tempDir.resolve("p1-attach-leak");
+        try (SegmentedDurableIndex idx = SegmentedDurableIndex.open(dir, 2, DistanceFunction.EUCLIDEAN, false, 0)) {
+            idx.add(1L, new float[]{1.0f, 0.0f});
+        }
+        Path orphan = dir.resolve("seg-000099.seg");
+        Files.write(orphan, new byte[]{1, 2, 3});
+        assertThat(orphan.toFile().setReadOnly()).isTrue();
+        try {
+            assertThatThrownBy(() -> SegmentedDurableIndex.open(dir, 2, DistanceFunction.EUCLIDEAN, false, 0))
+                .isInstanceOf(IOException.class);
+        } finally {
+            assertThat(orphan.toFile().setWritable(true)).isTrue();
+        }
+        try (SegmentedDurableIndex recovered = SegmentedDurableIndex.open(dir, 2, DistanceFunction.EUCLIDEAN, false, 0)) {
+            assertThat(Files.exists(orphan)).isFalse();
+            assertThat(recovered.size()).isEqualTo(1L);
+            assertThat(recovered.openedReplayedRecords()).isEqualTo(1L);
         }
     }
 

@@ -114,10 +114,12 @@ public final class SegmentedDurableIndex implements VectorIndex {
         Set<Long> overwrote = new HashSet<>();
         Map<Long, Long> deletes = new HashMap<>();
         FlatIndex active = new FlatIndex(dimension, distanceFunction);
-        OffHeapMemorySegment scratch = new OffHeapMemorySegment((long) dimension * Float.BYTES);
+        OffHeapMemorySegment scratch = null;
         FileChannel walCh = null;
         FileLock walLock = null;
+        WalWriter attached = null;
         try {
+            scratch = new OffHeapMemorySegment((long) dimension * Float.BYTES);
             StorageManifest mf = loadOrInitManifest(dir);
             int[] liveTotal = {loadSegments(dir, mf, dimension, segments, dead, liveCounts, liveMap)};
             List<Path> toDelete = collectOldAndOrphanFiles(dir, mf, dimension);
@@ -143,7 +145,7 @@ public final class SegmentedDurableIndex implements VectorIndex {
                 walCh.force(true);
             }
             long nextLsn = Math.max(scan.lastLsn() + 1L, mf.activeWalFirstLsn());
-            WalWriter attached = WalWriter.attachRecoveredV2(walCh, walLock, mf.activeWalFirstLsn(), nextLsn, scan.validEndOffset(), syncOnAppend);
+            attached = WalWriter.attachRecoveredV2(walCh, walLock, mf.activeWalFirstLsn(), nextLsn, scan.validEndOffset(), syncOnAppend);
             walCh = null;
             walLock = null;
             if (!toDelete.isEmpty()) {
@@ -159,7 +161,7 @@ public final class SegmentedDurableIndex implements VectorIndex {
                 liveMap, overwrote, deletes, active, attached, mf, maxWalNum + 1L, maxSegNum + 1L, liveTotal[0], replayed[0]
             );
         } catch (Throwable t) {
-            closeOnFailure(walLock, walCh, active, scratch, segments, t);
+            closeOnFailure(walLock, walCh, attached, active, scratch, segments, t);
             throw t;
         }
     }
@@ -244,7 +246,7 @@ public final class SegmentedDurableIndex implements VectorIndex {
                         FileLock lock = WalWriter.acquireLock(ch);
                         try {
                             boolean[] hasRecords = {false};
-                            WalReader.ScanResult scan = WalReader.scanChannel(ch, dim, 0L, entry -> hasRecords[0] = true);
+                            WalReader.ScanResult scan = WalReader.scanChannel(ch, dim, 0L, true, entry -> hasRecords[0] = true);
                             if (walSeq > activeWalSeq && hasRecords[0]) {
                                 throw new IOException("Orphaned newer WAL contains records: " + name);
                             }
@@ -322,7 +324,7 @@ public final class SegmentedDurableIndex implements VectorIndex {
     }
 
     private static void closeOnFailure(
-        FileLock lock, FileChannel ch, FlatIndex active, OffHeapMemorySegment scratch,
+        FileLock lock, FileChannel ch, WalWriter attached, FlatIndex active, OffHeapMemorySegment scratch,
         List<SealedSegment> segments, Throwable cause
     ) {
         if (lock != null && lock.isValid()) {
@@ -342,16 +344,9 @@ public final class SegmentedDurableIndex implements VectorIndex {
                 cause.addSuppressed(t);
             }
         }
-        try {
-            active.close();
-        } catch (Throwable t) {
-            cause.addSuppressed(t);
-        }
-        try {
-            scratch.close();
-        } catch (Throwable t) {
-            cause.addSuppressed(t);
-        }
+        closeQuietly(attached, cause);
+        closeQuietly(active, cause);
+        closeQuietly(scratch, cause);
     }
 
     @Override
