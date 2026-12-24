@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -600,5 +601,38 @@ class FlatIndexTest {
             assertThat(results.get(1).score()).isEqualTo(4.0f);
             assertThat(results.get(2).score()).isEqualTo(4.0f);
         }
+    }
+
+    @Test
+    @DisplayName("forEach() visits live entries in slot order with a reusable callback buffer")
+    void testForEachEnumeratesInSlotOrderAndReusableBuffer() {
+        try (FlatIndex index = new FlatIndex(2, DistanceFunction.EUCLIDEAN)) {
+            index.add(10L, new float[]{1.0f, 2.0f});
+            index.add(20L, new float[]{3.0f, 4.0f});
+            index.add(30L, new float[]{5.0f, 6.0f});
+            assertThat(index.delete(10L)).isTrue(); // slot 0 receives 30L via swap-remove
+
+            List<Long> seenIds = new ArrayList<>();
+            List<float[]> copiedVecs = new ArrayList<>();
+            float[][] capturedRefs = new float[2][];
+            AtomicInteger idx = new AtomicInteger();
+
+            index.forEach((vec, id) -> {
+                seenIds.add(id);
+                copiedVecs.add(vec.clone());
+                capturedRefs[idx.getAndIncrement()] = vec;
+            });
+
+            assertThat(seenIds).containsExactly(30L, 20L);
+            assertThat(copiedVecs.get(0)).containsExactly(5.0f, 6.0f);
+            assertThat(copiedVecs.get(1)).containsExactly(3.0f, 4.0f);
+            assertThat(capturedRefs[0]).isSameAs(capturedRefs[1]);
+
+            assertThatThrownBy(() -> index.forEach(null)).isInstanceOf(IllegalArgumentException.class);
+        }
+
+        FlatIndex closedIndex = new FlatIndex(2, DistanceFunction.EUCLIDEAN);
+        closedIndex.close();
+        assertThatThrownBy(() -> closedIndex.forEach((v, id) -> {})).isInstanceOf(IllegalStateException.class);
     }
 }

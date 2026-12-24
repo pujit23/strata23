@@ -6,6 +6,8 @@ import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.zip.CRC32;
@@ -18,14 +20,16 @@ public final class WalWriter implements AutoCloseable {
 
     static final int MAGIC = 0x41525453; // ASCII "STRA" in little-endian
     static final int VERSION = 1;
+    public static final int VERSION_V2 = 2;
     static final int HEADER_BYTES = 8;
+    public static final int HEADER_BYTES_V2 = 16;
     static final byte TYPE_UPSERT = 1;
     static final byte TYPE_DELETE = 2;
     static final int DELETE_BODY_BYTES = 17;
     static final int UPSERT_HEADER_BYTES = 21;
     static final int MAX_RECORD_BYTES = 1_048_576;
     static final int MAX_FRAME_BYTES = 8 + MAX_RECORD_BYTES;
-    static final int MAX_DIM = (MAX_RECORD_BYTES - UPSERT_HEADER_BYTES) / Float.BYTES;
+    public static final int MAX_DIM = (MAX_RECORD_BYTES - UPSERT_HEADER_BYTES) / Float.BYTES;
 
     private final FileChannel channel;
     private final FileLock lock;
@@ -77,13 +81,18 @@ public final class WalWriter implements AutoCloseable {
         }
     }
 
-    private WalWriter(FileChannel channel, FileLock lock, long nextLsn, long appendPos, boolean syncOnAppend) throws IOException {
+    private WalWriter(FileChannel channel, FileLock lock, long firstLsn, int version, long nextLsn, long appendPos, boolean syncOnAppend)
+        throws IOException {
         this.channel = channel;
         this.lock = lock;
         this.syncOnAppend = syncOnAppend;
         try {
             if (appendPos == 0L) {
-                writeHeader(channel);
+                if (version == VERSION_V2) {
+                    writeHeaderV2(channel, firstLsn);
+                } else {
+                    writeHeader(channel);
+                }
             } else {
                 channel.position(appendPos);
             }
@@ -97,7 +106,44 @@ public final class WalWriter implements AutoCloseable {
 
     static WalWriter attachRecovered(FileChannel channel, FileLock lock, long nextLsn, long appendPos, boolean syncOnAppend)
         throws IOException {
-        return new WalWriter(channel, lock, nextLsn, appendPos, syncOnAppend);
+        return new WalWriter(channel, lock, 1L, VERSION, nextLsn, appendPos, syncOnAppend);
+    }
+
+    /** Attaches a writer to a recovered v2 WAL starting at {@code firstLsn}. */
+    public static WalWriter attachRecoveredV2(
+        FileChannel channel, FileLock lock, long firstLsn, long nextLsn, long appendPos, boolean syncOnAppend
+    ) throws IOException {
+        if (channel == null || lock == null || firstLsn < 1L || nextLsn < firstLsn || appendPos < 0L
+            || (appendPos > 0L && appendPos < HEADER_BYTES_V2) || (appendPos == 0L && nextLsn != firstLsn)) {
+            throw new IllegalArgumentException("Invalid recovered v2 WAL state");
+        }
+        return new WalWriter(channel, lock, firstLsn, VERSION_V2, nextLsn, appendPos, syncOnAppend);
+    }
+
+    /** Creates or opens a fresh empty v2 WAL initialized with {@code firstLsn}. */
+    public static WalWriter openV2(Path path, long firstLsn, boolean syncOnAppend) throws IOException {
+        if (firstLsn < 1L) {
+            throw new IllegalArgumentException("firstLsn must be >= 1: " + firstLsn);
+        }
+        FileChannel ch = openChannel(path);
+        FileLock lock = null;
+        try {
+            lock = acquireLock(ch);
+            if (ch.size() != 0L) {
+                throw new IllegalStateException("Non-empty v2 WAL must be opened via recovery: size=" + ch.size());
+            }
+        } catch (Throwable t) {
+            if (lock != null && lock.isValid()) {
+                try {
+                    lock.release();
+                } catch (Throwable releaseErr) {
+                    t.addSuppressed(releaseErr);
+                }
+            }
+            closeChannelQuietly(ch, t);
+            throw t;
+        }
+        return new WalWriter(ch, lock, firstLsn, VERSION_V2, firstLsn, 0L, syncOnAppend);
     }
 
     public long appendUpsert(long pointId, float[] vector) throws IOException {
@@ -224,7 +270,7 @@ public final class WalWriter implements AutoCloseable {
         return FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
     }
 
-    static FileLock acquireLock(FileChannel ch) throws IOException {
+    public static FileLock acquireLock(FileChannel ch) throws IOException {
         try {
             FileLock acquired = ch.tryLock();
             if (acquired == null) {
@@ -246,11 +292,40 @@ public final class WalWriter implements AutoCloseable {
         ch.force(true);
     }
 
-    static void writeFully(FileChannel ch, ByteBuffer buf) throws IOException {
+    private static void writeHeaderV2(FileChannel ch, long firstLsn) throws IOException {
+        ByteBuffer hdr = ByteBuffer.allocate(HEADER_BYTES_V2).order(ByteOrder.LITTLE_ENDIAN);
+        hdr.putInt(MAGIC).putInt(VERSION_V2).putLong(firstLsn).flip();
+        ch.position(0L);
+        writeFully(ch, hdr);
+        ch.force(true);
+    }
+
+    public static void writeFully(FileChannel ch, ByteBuffer buf) throws IOException {
         while (buf.hasRemaining()) {
             int n = ch.write(buf);
             if (n <= 0) {
                 throw new IOException("Short WAL write stalled with remaining=" + buf.remaining());
+            }
+        }
+    }
+
+    /** Best-effort directory fsync for POSIX renames/deletes; Windows denies directory handles. */
+    public static void fsyncDir(Path dir) throws IOException {
+        Path target = dir == null ? Path.of(".") : dir;
+        try (FileChannel ch = FileChannel.open(target, StandardOpenOption.READ)) {
+            ch.force(true);
+        } catch (AccessDeniedException | UnsupportedOperationException ignored) {
+            // Windows rejects directory handles; POSIX filesystems honor directory force(true).
+        }
+    }
+
+    /** Deletes {@code path} best-effort, attaching any deletion error as suppressed on {@code cause}. */
+    public static void deleteQuietly(Path path, Throwable cause) {
+        if (path != null) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (Throwable e) {
+                cause.addSuppressed(e);
             }
         }
     }
@@ -261,7 +336,7 @@ public final class WalWriter implements AutoCloseable {
         return (int) crc.getValue();
     }
 
-    static void closeChannelQuietly(FileChannel ch, Throwable cause) {
+    public static void closeChannelQuietly(FileChannel ch, Throwable cause) {
         try {
             ch.close();
         } catch (Throwable closeErr) {
