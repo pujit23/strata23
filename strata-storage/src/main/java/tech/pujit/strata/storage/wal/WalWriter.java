@@ -6,6 +6,8 @@ import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.zip.CRC32;
@@ -25,7 +27,7 @@ public final class WalWriter implements AutoCloseable {
     static final int UPSERT_HEADER_BYTES = 21;
     static final int MAX_RECORD_BYTES = 1_048_576;
     static final int MAX_FRAME_BYTES = 8 + MAX_RECORD_BYTES;
-    static final int MAX_DIM = (MAX_RECORD_BYTES - UPSERT_HEADER_BYTES) / Float.BYTES;
+    public static final int MAX_DIM = (MAX_RECORD_BYTES - UPSERT_HEADER_BYTES) / Float.BYTES;
 
     private final FileChannel channel;
     private final FileLock lock;
@@ -246,11 +248,32 @@ public final class WalWriter implements AutoCloseable {
         ch.force(true);
     }
 
-    static void writeFully(FileChannel ch, ByteBuffer buf) throws IOException {
+    public static void writeFully(FileChannel ch, ByteBuffer buf) throws IOException {
         while (buf.hasRemaining()) {
             int n = ch.write(buf);
             if (n <= 0) {
                 throw new IOException("Short WAL write stalled with remaining=" + buf.remaining());
+            }
+        }
+    }
+
+    /** Best-effort directory fsync for POSIX renames/deletes; Windows denies directory handles. */
+    public static void fsyncDir(Path dir) throws IOException {
+        Path target = dir == null ? Path.of(".") : dir;
+        try (FileChannel ch = FileChannel.open(target, StandardOpenOption.READ)) {
+            ch.force(true);
+        } catch (AccessDeniedException | UnsupportedOperationException ignored) {
+            // Windows rejects directory handles; POSIX filesystems honor directory force(true).
+        }
+    }
+
+    /** Deletes {@code path} best-effort, attaching any deletion error as suppressed on {@code cause}. */
+    public static void deleteQuietly(Path path, Throwable cause) {
+        if (path != null) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (Throwable e) {
+                cause.addSuppressed(e);
             }
         }
     }
