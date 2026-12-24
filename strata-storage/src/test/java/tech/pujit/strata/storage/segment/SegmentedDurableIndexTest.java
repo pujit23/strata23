@@ -73,6 +73,7 @@ class SegmentedDurableIndexTest {
         assertThatThrownBy(() -> closed.dimension()).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> closed.segmentCount()).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> closed.checkpointLsn()).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> closed.openedReplayedRecords()).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> closed.sync()).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> closed.add(1L, new float[]{1.0f, 2.0f})).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> closed.delete(1L)).isInstanceOf(IllegalStateException.class);
@@ -356,6 +357,35 @@ class SegmentedDurableIndexTest {
                     dur.close();
                 }
             }
+        }
+    }
+
+    @Test
+    @DisplayName("Checkpointed reopen replays only post-seal WAL records (10 after 90-op seal, 0 immediately after seal)")
+    void checkpointedReopenReportsExactReplayedRecordCount() throws IOException {
+        Path d = tempDir.resolve("s1-replay-count");
+        try (SegmentedDurableIndex idx = SegmentedDurableIndex.open(d, 2, DistanceFunction.EUCLIDEAN, false, 0)) {
+            assertThat(idx.openedReplayedRecords()).isZero();
+            for (int i = 1; i <= 90; i++) {
+                idx.add(i, new float[]{i, 0.0f});
+            }
+            assertThat(idx.seal()).isTrue();
+            for (int i = 91; i <= 100; i++) {
+                idx.add(i, new float[]{i, 0.0f});
+            }
+        }
+        try (SegmentedDurableIndex reopened = SegmentedDurableIndex.open(d, 2, DistanceFunction.EUCLIDEAN, false, 0)) {
+            assertThat(reopened.openedReplayedRecords()).isEqualTo(10L);
+            assertThat(reopened.size()).isEqualTo(100L);
+            assertThat(reopened.segmentCount()).isEqualTo(1);
+            assertThat(reopened.checkpointLsn()).isEqualTo(90L);
+            assertThat(reopened.seal()).isTrue();
+        }
+        try (SegmentedDurableIndex afterSeal = SegmentedDurableIndex.open(d, 2, DistanceFunction.EUCLIDEAN, false, 0)) {
+            assertThat(afterSeal.openedReplayedRecords()).isZero();
+            assertThat(afterSeal.size()).isEqualTo(100L);
+            assertThat(afterSeal.segmentCount()).isEqualTo(2);
+            assertThat(afterSeal.checkpointLsn()).isEqualTo(100L);
         }
     }
 

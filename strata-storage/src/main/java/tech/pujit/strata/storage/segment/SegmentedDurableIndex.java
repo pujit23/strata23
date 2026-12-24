@@ -64,6 +64,7 @@ public final class SegmentedDurableIndex implements VectorIndex {
     private long nextSegNum;
     private int opsSinceSeal;
     private int sealedLiveTotal;
+    private final long openedReplayedRecords;
     private boolean closed;
     private boolean failed;
 
@@ -72,7 +73,7 @@ public final class SegmentedDurableIndex implements VectorIndex {
         OffHeapMemorySegment queryScratch, List<SealedSegment> sealedSegments, List<BitSet> deadSlots,
         List<Integer> segLiveCounts, Map<Long, Long> liveSegMap, Set<Long> activeOverwroteSealed,
         Map<Long, Long> pendingDeletes, FlatIndex activeIndex, WalWriter wal, StorageManifest manifest,
-        long nextWalNum, long nextSegNum, int sealedLiveTotal
+        long nextWalNum, long nextSegNum, int sealedLiveTotal, long openedReplayedRecords
     ) {
         this.dir = dir;
         this.dimension = dimension;
@@ -92,6 +93,7 @@ public final class SegmentedDurableIndex implements VectorIndex {
         this.nextWalNum = nextWalNum;
         this.nextSegNum = nextSegNum;
         this.sealedLiveTotal = sealedLiveTotal;
+        this.openedReplayedRecords = openedReplayedRecords;
     }
 
     /** Opens or creates a segmented durable index in {@code dir}. */
@@ -123,8 +125,10 @@ public final class SegmentedDurableIndex implements VectorIndex {
             walCh = FileChannel.open(activeWalPath, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
             walLock = WalWriter.acquireLock(walCh);
             long minReplay = mf.checkpointLsn() + 1L;
+            long[] replayed = {0L};
             WalReader.ScanResult scan = WalReader.scanChannel(walCh, dimension, mf.activeWalFirstLsn(), entry -> {
                 if (entry.lsn() >= minReplay) {
+                    replayed[0]++;
                     if (entry.type() == WalRecordType.UPSERT) {
                         active.add(entry.pointId(), entry.vector());
                         applyUpsertState(entry.pointId(), dead, liveCounts, liveMap, overwrote, deletes, liveTotal);
@@ -152,7 +156,7 @@ public final class SegmentedDurableIndex implements VectorIndex {
             long maxSegNum = mf.segments().isEmpty() ? 0L : parseSeq(SEG_PATTERN, mf.segments().getLast().fileName());
             return new SegmentedDurableIndex(
                 dir, dimension, distanceFunction, syncOnAppend, autoSealOps, scratch, segments, dead, liveCounts,
-                liveMap, overwrote, deletes, active, attached, mf, maxWalNum + 1L, maxSegNum + 1L, liveTotal[0]
+                liveMap, overwrote, deletes, active, attached, mf, maxWalNum + 1L, maxSegNum + 1L, liveTotal[0], replayed[0]
             );
         } catch (Throwable t) {
             closeOnFailure(walLock, walCh, active, scratch, segments, t);
@@ -370,6 +374,11 @@ public final class SegmentedDurableIndex implements VectorIndex {
     public long checkpointLsn() {
         ensureUsable();
         return manifest.checkpointLsn();
+    }
+
+    public long openedReplayedRecords() {
+        ensureUsable();
+        return openedReplayedRecords;
     }
 
     @Override
