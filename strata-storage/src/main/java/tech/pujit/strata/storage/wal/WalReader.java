@@ -20,6 +20,9 @@ public final class WalReader {
     public record ScanResult(long validEndOffset, long lastLsn, boolean truncatedTail) {
     }
 
+    public record HeaderInfo(int version, long firstLsn, int headerBytes) {
+    }
+
     private WalReader() {
     }
 
@@ -37,21 +40,33 @@ public final class WalReader {
     }
 
     static ScanResult scanChannel(FileChannel ch, int expectedDim, Consumer<Entry> consumer) throws IOException {
-        if (expectedDim < 0) {
-            throw new IllegalArgumentException("expectedDim must be non-negative: " + expectedDim);
+        return scanChannel(ch, expectedDim, 0L, consumer);
+    }
+
+    /** Scans a locked WAL channel accepting v1 (firstLsn=1) and v2 (firstLsn>=1) headers. */
+    public static ScanResult scanChannel(FileChannel ch, int expectedDim, long expectedFirstLsn, Consumer<Entry> consumer)
+        throws IOException {
+        if (ch == null || consumer == null || expectedDim < 0 || expectedFirstLsn < 0L) {
+            throw new IllegalArgumentException("Invalid scanChannel argument");
         }
         long fileSize = ch.size();
         if (fileSize == 0L) {
             return new ScanResult(0L, 0L, false);
         }
         if (fileSize < WalWriter.HEADER_BYTES) {
-            verifyTornHeaderPrefix(ch, (int) fileSize);
+            verifyTornPrefix(ch, (int) fileSize);
             return new ScanResult(0L, 0L, true);
         }
-        readAndVerifyHeader(ch);
+        HeaderInfo hdr = readHeaderInfoOrTornV2(ch, fileSize, expectedFirstLsn > 0L);
+        if (hdr == null) {
+            return new ScanResult(0L, 0L, true);
+        }
+        if (expectedFirstLsn > 0L && hdr.firstLsn() != expectedFirstLsn) {
+            throw new IOException("WAL firstLsn mismatch: expected " + expectedFirstLsn + ", got " + hdr.firstLsn());
+        }
 
-        long pos = WalWriter.HEADER_BYTES;
-        long expectedLsn = 1L;
+        long pos = hdr.headerBytes();
+        long expectedLsn = hdr.firstLsn();
 
         while (pos < fileSize) {
             long rem = fileSize - pos;
@@ -78,24 +93,58 @@ public final class WalReader {
     }
 
     static void readAndVerifyHeader(FileChannel ch) throws IOException {
-        byte[] hdr = readBytesAt(ch, 0L, WalWriter.HEADER_BYTES);
-        ByteBuffer b = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN);
-        if (b.getInt() != WalWriter.MAGIC) {
-            throw new IOException("Invalid WAL magic");
-        }
-        if (b.getInt() != WalWriter.VERSION) {
+        HeaderInfo hdr = readHeaderInfoOrTornV2(ch, ch.size(), false);
+        if (hdr == null || hdr.version() != WalWriter.VERSION) {
             throw new IOException("Unsupported WAL version");
         }
     }
 
-    private static void verifyTornHeaderPrefix(FileChannel ch, int len) throws IOException {
-        ByteBuffer expected = ByteBuffer.allocate(WalWriter.HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-        expected.putInt(WalWriter.MAGIC);
-        expected.putInt(WalWriter.VERSION);
+    private static HeaderInfo readHeaderInfoOrTornV2(FileChannel ch, long fileSize, boolean allow8ByteTornV2)
+        throws IOException {
+        byte[] hdr8 = readBytesAt(ch, 0L, WalWriter.HEADER_BYTES);
+        ByteBuffer b = ByteBuffer.wrap(hdr8).order(ByteOrder.LITTLE_ENDIAN);
+        if (b.getInt() != WalWriter.MAGIC) {
+            throw new IOException("Invalid WAL magic");
+        }
+        int ver = b.getInt();
+        if (ver == WalWriter.VERSION) {
+            return new HeaderInfo(1, 1L, WalWriter.HEADER_BYTES);
+        }
+        if (ver == WalWriter.VERSION_V2) {
+            if (fileSize == WalWriter.HEADER_BYTES && !allow8ByteTornV2) {
+                throw new IOException("Unsupported WAL version: " + ver);
+            }
+            if (fileSize < WalWriter.HEADER_BYTES_V2) {
+                return null;
+            }
+            byte[] lsnBytes = readBytesAt(ch, WalWriter.HEADER_BYTES, Long.BYTES);
+            long firstLsn = ByteBuffer.wrap(lsnBytes).order(ByteOrder.LITTLE_ENDIAN).getLong();
+            if (firstLsn < 1L) {
+                throw new IOException("Invalid v2 WAL firstLsn: " + firstLsn);
+            }
+            return new HeaderInfo(2, firstLsn, WalWriter.HEADER_BYTES_V2);
+        }
+        throw new IOException("Unsupported WAL version: " + ver);
+    }
+
+    private static void verifyTornPrefix(FileChannel ch, int len) throws IOException {
         byte[] actual = readBytesAt(ch, 0L, len);
-        for (int i = 0; i < len; i++) {
-            if (actual[i] != expected.get(i)) {
+        byte[] magic = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(WalWriter.MAGIC).array();
+        int magicCheck = Math.min(len, 4);
+        for (int i = 0; i < magicCheck; i++) {
+            if (actual[i] != magic[i]) {
                 throw new IOException("Invalid WAL magic prefix in short header");
+            }
+        }
+        if (len > 4) {
+            byte ver0 = actual[4];
+            if (ver0 != 1 && ver0 != 2) {
+                throw new IOException("Invalid WAL version prefix in short header");
+            }
+            for (int i = 5; i < len; i++) {
+                if (actual[i] != 0) {
+                    throw new IOException("Invalid WAL version prefix in short header");
+                }
             }
         }
     }

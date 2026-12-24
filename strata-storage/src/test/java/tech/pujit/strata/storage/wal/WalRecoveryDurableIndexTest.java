@@ -258,6 +258,106 @@ class WalRecoveryDurableIndexTest {
         }
     }
 
+    @Test
+    @DisplayName("v2 rotated WAL validates headers, torn prefixes 0..16 B, openV2/attachRecoveredV2, and minReplayLsn")
+    void testV2HeaderTornPrefixAndMinReplayLsnSkipping() throws IOException {
+        Path emptyV2 = tempDir.resolve("empty-v2.log");
+        Files.createFile(emptyV2);
+        try (FileChannel ch = FileChannel.open(emptyV2, StandardOpenOption.READ)) {
+            assertThat(WalReader.scanChannel(ch, 2, 51L, e -> {}))
+                .isEqualTo(new WalReader.ScanResult(0L, 0L, false));
+        }
+
+        Path hdrOnlyV2 = tempDir.resolve("hdr-v2.log");
+        try (WalWriter w2 = WalWriter.openV2(hdrOnlyV2, 51L, true)) {
+            assertThat(w2.nextLsn()).isEqualTo(51L);
+            assertThat(w2.flushedLsn()).isEqualTo(50L);
+        }
+        try (FileChannel ch = FileChannel.open(hdrOnlyV2, StandardOpenOption.READ)) {
+            assertThat(WalReader.scanChannel(ch, 2, 51L, e -> {}))
+                .isEqualTo(new WalReader.ScanResult(16L, 50L, false));
+        }
+
+        Path v2Path = tempDir.resolve("wal-000002.log");
+        try (WalWriter w2 = WalWriter.openV2(v2Path, 51L, true)) {
+            assertThat(w2.appendUpsert(1L, new float[]{1.0f, 2.0f})).isEqualTo(51L);
+            assertThat(w2.appendUpsert(2L, new float[]{3.0f, 4.0f})).isEqualTo(52L);
+            assertThat(w2.appendDelete(1L)).isEqualTo(53L);
+            assertThat(w2.appendUpsert(3L, new float[]{5.0f, 6.0f})).isEqualTo(54L);
+            assertThat(w2.appendUpsert(4L, new float[]{7.0f, 8.0f})).isEqualTo(55L);
+        }
+
+        // openV2 rejects non-empty file and releases its FileLock
+        assertThatThrownBy(() -> WalWriter.openV2(v2Path, 51L, true))
+            .isInstanceOf(IllegalStateException.class);
+        try (FileChannel lockCheck = FileChannel.open(v2Path, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            java.nio.channels.FileLock l = lockCheck.tryLock();
+            assertThat(l).isNotNull();
+            l.release();
+        }
+
+        byte[] full = Files.readAllBytes(v2Path);
+        for (int len = 1; len < WalWriter.HEADER_BYTES_V2; len++) {
+            Path torn = tempDir.resolve("torn-v2-" + len + ".log");
+            Files.write(torn, java.util.Arrays.copyOf(full, len));
+            try (FileChannel ch = FileChannel.open(torn, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+                WalReader.ScanResult scan = WalReader.scanChannel(ch, 2, 51L, e -> {});
+                assertThat(scan).isEqualTo(new WalReader.ScanResult(0L, 0L, true));
+            }
+            Files.deleteIfExists(torn);
+        }
+
+        // Invalid firstLsn=0 in v2 header fails loudly
+        byte[] zeroFirstLsn = java.util.Arrays.copyOf(full, WalWriter.HEADER_BYTES_V2);
+        ByteBuffer.wrap(zeroFirstLsn).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(8, 0L);
+        Path badFirstLsn = tempDir.resolve("bad-first-lsn.log");
+        Files.write(badFirstLsn, zeroFirstLsn);
+        try (FileChannel ch = FileChannel.open(badFirstLsn, StandardOpenOption.READ)) {
+            assertThatThrownBy(() -> WalReader.scanChannel(ch, 2, 0L, e -> {}))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("firstLsn");
+        }
+
+        try (FileChannel ch = FileChannel.open(v2Path, StandardOpenOption.READ, StandardOpenOption.WRITE);
+             FlatIndex target = new FlatIndex(2, DistanceFunction.EUCLIDEAN)) {
+            assertThatThrownBy(() -> WalRecovery.recoverChannel(ch, target, 52L, 54L))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("firstLsn mismatch");
+
+            WalRecovery.RecoveryResult res = WalRecovery.recoverChannel(ch, target, 51L, 54L);
+            assertThat(res.lastLsn()).isEqualTo(55L);
+            assertThat(res.recordsReplayed()).isEqualTo(2);
+            assertThat(res.truncatedTail()).isFalse();
+            assertThat(target.size()).isEqualTo(2);
+            assertThat(target.search(new float[]{5.0f, 6.0f}, 2))
+                .extracting(SearchResult::pointId).containsExactly(3L, 4L);
+        }
+
+        // Torn v2 tail truncates and attachRecoveredV2 appends LSN 56
+        Path tornTailV2 = tempDir.resolve("torn-tail-v2.log");
+        Files.write(tornTailV2, java.util.Arrays.copyOf(full, full.length - 5));
+        try (FileChannel ch = FileChannel.open(tornTailV2, StandardOpenOption.READ, StandardOpenOption.WRITE);
+             FlatIndex target = new FlatIndex(2, DistanceFunction.EUCLIDEAN)) {
+            java.nio.channels.FileLock lock = ch.lock();
+            WalRecovery.RecoveryResult rec = WalRecovery.recoverChannel(ch, target, 51L, 51L);
+            assertThat(rec.truncatedTail()).isTrue();
+            assertThat(rec.lastLsn()).isEqualTo(54L);
+            try (WalWriter attached = WalWriter.attachRecoveredV2(ch, lock, 51L, rec.lastLsn() + 1L, rec.validEndOffset(), true)) {
+                assertThat(attached.appendUpsert(5L, new float[]{9.0f, 10.0f})).isEqualTo(55L);
+            }
+        }
+
+        byte[] badCrcInSkippedRecord = full.clone();
+        badCrcInSkippedRecord[WalWriter.HEADER_BYTES_V2 + 16] ^= 0x01;
+        Path badSkipped = tempDir.resolve("bad-skipped.log");
+        Files.write(badSkipped, badCrcInSkippedRecord);
+        try (FileChannel ch = FileChannel.open(badSkipped, StandardOpenOption.READ);
+             FlatIndex target = new FlatIndex(2, DistanceFunction.EUCLIDEAN)) {
+            assertThatThrownBy(() -> WalRecovery.recoverChannel(ch, target, 51L, 54L))
+                .isInstanceOf(IOException.class);
+        }
+    }
+
     private static float[] randomVec(Random rng, int dim) {
         float[] v = new float[dim];
         for (int i = 0; i < dim; i++) {

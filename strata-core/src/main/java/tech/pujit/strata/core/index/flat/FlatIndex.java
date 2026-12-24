@@ -7,6 +7,7 @@ import tech.pujit.strata.core.index.VectorIndex;
 import tech.pujit.strata.core.memory.OffHeapMemorySegment;
 
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -14,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.function.ObjLongConsumer;
 
 /**
  * Exact exhaustive scan index (oracle baseline for recall measurement).
@@ -148,6 +150,26 @@ public class FlatIndex implements VectorIndex {
         List<SearchResult> results = new ArrayList<>(heap);
         Collections.sort(results);
         return results;
+    }
+
+    /**
+     * Visits every live entry in slot order {@code 0 .. size - 1}, passing a reusable vector buffer
+     * and {@code pointId}. The buffer is valid only during each callback invocation.
+     */
+    public void forEach(ObjLongConsumer<float[]> consumer) {
+        ensureOpen();
+        if (consumer == null) {
+            throw new IllegalArgumentException("Consumer must not be null");
+        }
+        if (size == 0) {
+            return;
+        }
+        float[] buf = new float[dimension];
+        MemorySegment raw = vectors.rawSegment();
+        for (int i = 0; i < size; i++) {
+            MemorySegment.copy(raw, ValueLayout.JAVA_FLOAT, (long) i * strideBytes, buf, 0, dimension);
+            consumer.accept(buf, ids[i]);
+        }
     }
 
     @Override

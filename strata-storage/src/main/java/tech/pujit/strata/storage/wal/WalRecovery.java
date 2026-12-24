@@ -37,10 +37,22 @@ public final class WalRecovery {
     }
 
     static RecoveryResult recoverChannel(FileChannel ch, FlatIndex target) throws IOException {
+        return recoverChannel(ch, target, 0L, 1L);
+    }
+
+    /** Validates all records in {@code ch}, applying only those with {@code lsn >= minReplayLsn}. */
+    public static RecoveryResult recoverChannel(
+        FileChannel ch, FlatIndex target, long expectedFirstLsn, long minReplayLsn
+    ) throws IOException {
+        if (ch == null || target == null || expectedFirstLsn < 0L || minReplayLsn < 1L) {
+            throw new IllegalArgumentException("Invalid recoverChannel argument");
+        }
         int[] replayed = {0};
-        WalReader.ScanResult scan = WalReader.scanChannel(ch, target.dimension(), entry -> {
-            applyEntry(entry, target);
-            replayed[0]++;
+        WalReader.ScanResult scan = WalReader.scanChannel(ch, target.dimension(), expectedFirstLsn, entry -> {
+            if (entry.lsn() >= minReplayLsn) {
+                applyEntry(entry, target);
+                replayed[0]++;
+            }
         });
         if (scan.truncatedTail()) {
             ch.truncate(scan.validEndOffset());
