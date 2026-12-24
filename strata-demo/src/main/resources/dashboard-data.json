@@ -1,0 +1,164 @@
+{
+  "generatedFrom": "benchmarks/results/",
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz",
+    "os": "Microsoft Windows 11 Pro 10.0.26300",
+    "jdk": "Eclipse Temurin OpenJDK 25.0.4.1+1-LTS",
+    "localSimdBits": 256,
+    "ciSimdBits": 512,
+    "heapFlag": "-Xmx1g",
+    "disk": "ESSENCORE SATA SSD (512,110,190,592 B)"
+  },
+  "stage1": {
+    "source": "benchmarks/results/stage1-baseline.md",
+    "section": "WP3 A/B Interleaved Comparison",
+    "commit": "3c87ede",
+    "scope": "JMH avgt ms/op, Cnt=30, 3 forks, 5 warmup, 10 meas, seed=42, -Xmx1g, 256-bit laptop",
+    "rows": [
+      {"scenario": "128:10000", "meanAMs": 0.614, "meanBMs": 0.643, "deltaPct": 4.73, "combinedErrorMs": 0.052, "verdict": "PASS"},
+      {"scenario": "128:100000", "meanAMs": 8.124, "meanBMs": 8.210, "deltaPct": 1.06, "combinedErrorMs": 0.984, "verdict": "PASS"},
+      {"scenario": "768:10000", "meanAMs": 3.526, "meanBMs": 3.255, "deltaPct": -7.69, "combinedErrorMs": 0.209, "verdict": "PASS"}
+    ]
+  },
+  "stage2UniformGate": {
+    "source": "benchmarks/results/stage2-hnsw.md",
+    "section": "Optimization Attempt 1 Summary",
+    "commit": "e5476f0",
+    "verdict": "FAIL",
+    "scope": "Synthetic uniform random [-1,1], N=100,000, dim=128, 1,000 queries, EUCLIDEAN, M=16, efC=200, n=3 JVMs, -Xmx1g, 256-bit laptop",
+    "flatMeanQps": 184.67,
+    "flatSdQps": 3.38,
+    "buildMeanMs": 101953.83,
+    "runs": 3,
+    "rows": [
+      {"ef": 16, "tieRecall": 0.1325, "plainRecall": 0.1320, "qps": 8120.72, "qpsSd": 139.26, "speedup": 43.98},
+      {"ef": 32, "tieRecall": 0.2229, "plainRecall": 0.2224, "qps": 4820.93, "qpsSd": 89.51, "speedup": 26.11},
+      {"ef": 64, "tieRecall": 0.3465, "plainRecall": 0.3459, "qps": 2722.73, "qpsSd": 193.42, "speedup": 14.74},
+      {"ef": 128, "tieRecall": 0.5041, "plainRecall": 0.5033, "qps": 1543.48, "qpsSd": 11.38, "speedup": 8.36},
+      {"ef": 256, "tieRecall": 0.6712, "plainRecall": 0.6705, "qps": 779.04, "qpsSd": 46.29, "speedup": 4.22}
+    ]
+  },
+  "stage2ClusteredDiagnostic": {
+    "source": "benchmarks/results/stage2-hnsw.md",
+    "section": "Diagnostic: Synthetic Clustered Data",
+    "commit": "e5476f0",
+    "verdict": "DIAGNOSTIC_ONLY",
+    "scope": "Synthetic Gaussian mixture (100 clusters, intraStd=0.25), N=100,000, dim=128, 1,000 queries, M=16, efC=200, single JVM, -Xmx1g",
+    "flatQps": 177.00,
+    "buildMs": 27926.69,
+    "runs": 1,
+    "rows": [
+      {"ef": 16, "tieRecall": 0.8004, "plainRecall": 0.8002, "qps": 12889.59, "latencyMs": 0.0776, "speedup": 72.82},
+      {"ef": 32, "tieRecall": 0.9313, "plainRecall": 0.9312, "qps": 8523.09, "latencyMs": 0.1173, "speedup": 48.15},
+      {"ef": 64, "tieRecall": 0.9878, "plainRecall": 0.9878, "qps": 6106.08, "latencyMs": 0.1638, "speedup": 34.50},
+      {"ef": 128, "tieRecall": 0.9982, "plainRecall": 0.9982, "qps": 4225.07, "latencyMs": 0.2367, "speedup": 23.87},
+      {"ef": 256, "tieRecall": 0.9998, "plainRecall": 0.9998, "qps": 2916.50, "latencyMs": 0.3429, "speedup": 16.48}
+    ]
+  },
+  "stage2SiftTrackA": {
+    "source": "benchmarks/results/stage2-hnsw.md",
+    "section": "Real-Data SIFT1M Validation — Track A",
+    "commit": "8b9d725",
+    "verdict": "PASS_AT_EF32",
+    "scope": "SIFT1M 100k prefix, first 1,000 queries, FlatIndex-over-prefix ref, EUCLIDEAN, M=16, efC=200, n=3 JVMs, -Xmx1g, 256-bit laptop",
+    "flatMeanQps": 141.35,
+    "flatSdQps": 20.37,
+    "buildMeanMs": 46568.60,
+    "runs": 3,
+    "rows": [
+      {"ef": 16, "tieRecall": 0.8745, "plainRecall": 0.8744, "qps": 9722.62, "qpsSd": 5053.72, "latencyMs": 0.1364, "speedup": 72.24},
+      {"ef": 32, "tieRecall": 0.9528, "plainRecall": 0.9528, "qps": 6445.46, "qpsSd": 2623.41, "latencyMs": 0.1789, "speedup": 47.39},
+      {"ef": 64, "tieRecall": 0.9883, "plainRecall": 0.9883, "qps": 3432.69, "qpsSd": 1128.73, "latencyMs": 0.3197, "speedup": 25.28},
+      {"ef": 128, "tieRecall": 0.9980, "plainRecall": 0.9980, "qps": 2280.85, "qpsSd": 866.03, "latencyMs": 0.4980, "speedup": 16.80},
+      {"ef": 256, "tieRecall": 0.9998, "plainRecall": 0.9998, "qps": 1368.42, "qpsSd": 228.59, "latencyMs": 0.7440, "speedup": 9.86}
+    ]
+  },
+  "stage3PqGate": {
+    "source": "benchmarks/results/stage3-pq.md",
+    "section": "Stage 3 Performance Gate Verdict",
+    "commit": "dde8873",
+    "verdict": "PASS",
+    "scope": "SIFT1M 100k prefix, 1,000 queries, FlatIndex-over-prefix ref, trained on 100k sift_learn.fvecs, M_pq=16, 8-bit, keepOriginals=true, R=100, n=3 JVMs, -Xmx1g",
+    "runs": 3,
+    "storedRawBytes": 51200000,
+    "storedCodeBytes": 1600000,
+    "allocatedCodeBytes": 2097152,
+    "codebookBytes": 131072,
+    "g1CodeRatio": 32.00,
+    "g2TieRecall": 0.9909,
+    "g3SpeedupRangeLow": 1.61,
+    "g3SpeedupRangeHigh": 2.43,
+    "individualRuns": [
+      {"run": 1, "trainMs": 198995.08, "encodeVecPerSec": 13797.9, "flatQps": 80.74, "pqQps": 148.04, "recall": 0.9909, "speedup": 1.83},
+      {"run": 2, "trainMs": 177167.48, "encodeVecPerSec": 15968.9, "flatQps": 128.51, "pqQps": 312.55, "recall": 0.9909, "speedup": 2.43},
+      {"run": 3, "trainMs": 157359.62, "encodeVecPerSec": 16048.6, "flatQps": 175.94, "pqQps": 282.39, "recall": 0.9909, "speedup": 1.61}
+    ]
+  },
+  "stage3PqSweep": {
+    "source": "benchmarks/results/stage3-pq.md",
+    "section": "Full Parameter Sweep",
+    "commit": "dde8873",
+    "scope": "Single-JVM indicative sweep (156.32 Flat QPS), SIFT1M 100k prefix, trained on 100k sift_learn.fvecs, -Xmx1g",
+    "runs": 1,
+    "flatQps": 156.32,
+    "rows": [
+      {"mPq": 8, "r": 0, "mode": "codes-only", "tieRecall": null, "plainRecall": 0.4139, "qps": 507.40, "latencyMs": 1.9708, "speedup": 3.25},
+      {"mPq": 8, "r": 10, "mode": "rerank", "tieRecall": 0.4141, "plainRecall": 0.4139, "qps": 506.21, "latencyMs": 1.9755, "speedup": 3.24},
+      {"mPq": 8, "r": 50, "mode": "rerank", "tieRecall": 0.7910, "plainRecall": 0.7907, "qps": 475.59, "latencyMs": 2.1027, "speedup": 3.04},
+      {"mPq": 8, "r": 100, "mode": "rerank", "tieRecall": 0.8990, "plainRecall": 0.8989, "qps": 454.68, "latencyMs": 2.1993, "speedup": 2.91},
+      {"mPq": 8, "r": 200, "mode": "rerank", "tieRecall": 0.9623, "plainRecall": 0.9623, "qps": 433.00, "latencyMs": 2.3095, "speedup": 2.77},
+      {"mPq": 16, "r": 0, "mode": "codes-only", "tieRecall": null, "plainRecall": 0.6256, "qps": 309.04, "latencyMs": 3.2358, "speedup": 1.98},
+      {"mPq": 16, "r": 10, "mode": "rerank", "tieRecall": 0.6258, "plainRecall": 0.6256, "qps": 271.56, "latencyMs": 3.6825, "speedup": 1.74},
+      {"mPq": 16, "r": 50, "mode": "rerank", "tieRecall": 0.9603, "plainRecall": 0.9602, "qps": 234.96, "latencyMs": 4.2561, "speedup": 1.50},
+      {"mPq": 16, "r": 100, "mode": "rerank", "tieRecall": 0.9909, "plainRecall": 0.9909, "qps": 250.28, "latencyMs": 3.9955, "speedup": 1.60},
+      {"mPq": 16, "r": 200, "mode": "rerank", "tieRecall": 0.9982, "plainRecall": 0.9982, "qps": 259.45, "latencyMs": 3.8543, "speedup": 1.66},
+      {"mPq": 32, "r": 0, "mode": "codes-only", "tieRecall": null, "plainRecall": 0.7655, "qps": 134.12, "latencyMs": 7.4561, "speedup": 0.86},
+      {"mPq": 32, "r": 10, "mode": "rerank", "tieRecall": 0.7657, "plainRecall": 0.7655, "qps": 133.30, "latencyMs": 7.5020, "speedup": 0.85},
+      {"mPq": 32, "r": 50, "mode": "rerank", "tieRecall": 0.9975, "plainRecall": 0.9975, "qps": 215.59, "latencyMs": 4.6384, "speedup": 1.38},
+      {"mPq": 32, "r": 100, "mode": "rerank", "tieRecall": 0.9997, "plainRecall": 0.9997, "qps": 210.66, "latencyMs": 4.7470, "speedup": 1.35},
+      {"mPq": 32, "r": 200, "mode": "rerank", "tieRecall": 1.0000, "plainRecall": 1.0000, "qps": 203.64, "latencyMs": 4.9106, "speedup": 1.30}
+    ]
+  },
+  "stage4aWal": {
+    "source": "benchmarks/results/stage4a-wal.md",
+    "section": "Throughput, Replay & Log Size Measurements",
+    "commit": "fe65fac",
+    "scope": "dim=128, n=3 JVMs, -Xmx1g, ESSENCORE SATA SSD, warm OS cache replay",
+    "runs": 3,
+    "syncOnAppendOpsPerSecMean": 290.65,
+    "syncOnAppendOpsPerSecSd": 4.15,
+    "unsyncedOpsPerSecMean": 105729.60,
+    "unsyncedOpsPerSecSd": 49942.89,
+    "unsyncedOpsPerSecMin": 48166.90,
+    "unsyncedOpsPerSecMax": 137543.12,
+    "replay100kMsMean": 1079.05,
+    "replay100kMsSd": 59.35,
+    "replayRecPerSecMean": 92855.32,
+    "upsertBytes": 541,
+    "deleteBytes": 25
+  },
+  "stage4bSegments": {
+    "source": "benchmarks/results/stage4b-segments.md",
+    "section": "Measurements",
+    "commit": "b346760",
+    "scope": "N=100,000, dim=128, EUCLIDEAN, warm OS page cache, n=3 JVMs, -Xmx1g, ESSENCORE SATA SSD",
+    "runs": 3,
+    "wholeLogOpenMsMean": 1603.52,
+    "wholeLogOpenMsSd": 201.68,
+    "checkpointedOpenMsMean": 144.75,
+    "checkpointedOpenMsSd": 12.51,
+    "crcVerifyMsMean": 28.10,
+    "crcVerifyMsSd": 2.74,
+    "sealMsMean": 1077.20,
+    "sealMsSd": 798.99,
+    "heapBytesMean": 10176776,
+    "heapBytesPerId": 101.77,
+    "diskTotalBytes": 52000176,
+    "cleanSegmentSearch": [
+      {"segments": 1, "meanMs": 8.964, "sdMs": 0.828},
+      {"segments": 4, "meanMs": 9.392, "sdMs": 1.846},
+      {"segments": 16, "meanMs": 9.550, "sdMs": 1.804},
+      {"segments": 64, "meanMs": 9.341, "sdMs": 0.935}
+    ]
+  }
+}

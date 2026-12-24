@@ -20,3 +20,4 @@ rootProject.name = "strata"
 
 include("strata-core")
 include("strata-storage")
+include("strata-demo")

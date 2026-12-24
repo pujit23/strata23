@@ -1,0 +1,279 @@
+package tech.pujit.strata.demo;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import tech.pujit.strata.core.index.SearchResult;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.BindException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Loopback-only HTTP server exposing STRATA live search, provenance, and static UI assets. */
+public final class DemoHttpServer implements AutoCloseable {
+
+    private static final int MAX_POST_BYTES = 4096;
+    private static final Set<String> STATIC_PATHS = Set.of("/", "/index.html");
+
+    private final DemoEngine engine;
+    private final HttpServer server;
+    private final ExecutorService httpExecutor;
+    private final String token;
+    private final byte[] benchmarkJson;
+    private final byte[] indexHtml;
+    private final int boundPort;
+
+    public DemoHttpServer(DemoEngine engine, int port) throws IOException {
+        this.engine = engine;
+        this.benchmarkJson = loadResource("dashboard-data.json");
+        byte[] raw = new byte[32];
+        new SecureRandom().nextBytes(raw);
+        this.token = HexFormat.of().formatHex(raw);
+        this.indexHtml = new String(loadResource("static/index.html"), StandardCharsets.UTF_8)
+            .replace("__STRATA_TOKEN__", token).getBytes(StandardCharsets.UTF_8);
+        this.httpExecutor = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            this.server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 64);
+        } catch (BindException e) {
+            throw new BindException("Port " + port + " is already in use; pass --port <other>");
+        }
+        this.boundPort = server.getAddress().getPort();
+        this.server.setExecutor(httpExecutor);
+        this.server.createContext("/", this::handleRequest);
+    }
+
+    public void start() {
+        server.start();
+    }
+
+    public int port() {
+        return boundPort;
+    }
+
+    String csrfToken() {
+        return token;
+    }
+
+    @Override
+    public void close() {
+        server.stop(0);
+        httpExecutor.shutdownNow();
+    }
+
+    private void handleRequest(HttpExchange ex) throws IOException {
+        try {
+            if (!isAllowedAuthority(ex.getRequestHeaders().getFirst("Host"), "")) {
+                sendError(ex, 403, "Forbidden Host header", false);
+                return;
+            }
+            String rawPath = ex.getRequestURI().getRawPath();
+            if (rawPath == null || hasTraversal(rawPath)) {
+                sendError(ex, 404, "Not found", false);
+                return;
+            }
+            if (rawPath.startsWith("/api/")) {
+                handleApi(ex, rawPath);
+            } else {
+                handleStatic(ex, rawPath);
+            }
+        } catch (DemoEngine.NotReadyException e) {
+            sendError(ex, 503, e.getMessage(), true);
+        } catch (IllegalArgumentException e) {
+            sendError(ex, 400, e.getMessage(), false);
+        } catch (RuntimeException e) {
+            sendError(ex, 500, "Internal error: " + e.getMessage(), false);
+        }
+    }
+
+    private void handleStatic(HttpExchange ex, String rawPath) throws IOException {
+        if (!"GET".equals(ex.getRequestMethod())) {
+            sendError(ex, 405, "Method not allowed", false);
+            return;
+        }
+        if (!STATIC_PATHS.contains(rawPath)) {
+            sendError(ex, 404, "Static asset not found", false);
+            return;
+        }
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        sendBytes(ex, 200, "text/html; charset=utf-8", indexHtml);
+    }
+
+    private void handleApi(HttpExchange ex, String path) throws IOException {
+        String method = ex.getRequestMethod();
+        if ("GET".equals(method)) {
+            switch (path) {
+                case "/api/status" -> sendJson(ex, 200, formatStatus(engine.status()));
+                case "/api/benchmarks" -> sendBytes(ex, 200, "application/json; charset=utf-8", benchmarkJson);
+                case "/api/stats" -> sendJson(ex, 200, formatStats(engine.requireStats()));
+                case "/api/queries" -> {
+                    DemoEngine.StatsView stats = engine.requireStats();
+                    sendJson(ex, 200, new JsonWriter().begin('{')
+                        .kv("count", engine.status().queryCount()).kv("dim", stats.dim()).end('}').toString());
+                }
+                case "/api/search" -> sendJson(ex, 200, handleSearch(ex));
+                case "/api/pca" -> sendError(ex, 503, "PCA projector pending WP3", true);
+                default -> sendError(ex, 404, "Unknown API route: " + path, false);
+            }
+            return;
+        }
+        if ("POST".equals(method) && path.startsWith("/api/lab/")) {
+            if (validatePostSecurity(ex)) {
+                sendError(ex, 503, "Durability lab pending WP3", true);
+            }
+            return;
+        }
+        sendError(ex, 405, "Method not allowed", false);
+    }
+
+    private String handleSearch(HttpExchange ex) {
+        Map<String, String> params = parseQuery(ex.getRequestURI().getRawQuery());
+        int q = parseInt(params.getOrDefault("q", "0"), "q");
+        int k = parseInt(params.getOrDefault("k", "10"), "k");
+        int ef = parseInt(params.getOrDefault("ef", "64"), "ef");
+        int r = parseInt(params.getOrDefault("r", "100"), "r");
+        DemoEngine.AllSearch res = engine.search(q, k, ef, r);
+        JsonWriter w = new JsonWriter().begin('{')
+            .kv("queryId", res.queryId()).kv("k", res.k())
+            .kv("ef", res.ef()).kv("r", res.r()).kv("repeats", res.repeats());
+        writeMetric(w.key("flat"), res.flat());
+        writeMetric(w.key("hnsw"), res.hnsw());
+        writeMetric(w.key("pqRerank"), res.pqRerank());
+        writeMetric(w.key("pqCodesOnly"), res.pqCodesOnly());
+        return w.end('}').toString();
+    }
+
+    private boolean validatePostSecurity(HttpExchange ex) throws IOException {
+        String origin = ex.getRequestHeaders().getFirst("Origin");
+        if (origin != null && !isAllowedAuthority(origin, "http://")) {
+            sendError(ex, 403, "Forbidden Origin", false);
+            return false;
+        }
+        String sent = ex.getRequestHeaders().getFirst("X-Strata-Token");
+        if (sent == null || !sent.equals(token)) {
+            sendError(ex, 403, "Missing or invalid X-Strata-Token", false);
+            return false;
+        }
+        String ct = ex.getRequestHeaders().getFirst("Content-Type");
+        String ctNorm = ct == null ? "" : ct.trim().toLowerCase(Locale.ROOT);
+        if (!ctNorm.equals("application/json") && !ctNorm.startsWith("application/json;")) {
+            sendError(ex, 415, "Content-Type must be application/json", false);
+            return false;
+        }
+        try (InputStream in = ex.getRequestBody()) {
+            byte[] body = in.readNBytes(MAX_POST_BYTES + 1);
+            if (body.length > MAX_POST_BYTES) {
+                sendError(ex, 413, "Request body exceeds " + MAX_POST_BYTES + " bytes", false);
+                return false;
+            }
+            String text = new String(body, StandardCharsets.UTF_8).trim();
+            if (!text.isEmpty() && !"{}".equals(text)) {
+                sendError(ex, 400, "POST body must be empty or {}", false);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isAllowedAuthority(String value, String prefix) {
+        if (value == null) {
+            return false;
+        }
+        String lower = value.toLowerCase(Locale.ROOT);
+        return lower.equals(prefix + "127.0.0.1:" + boundPort) || lower.equals(prefix + "localhost:" + boundPort);
+    }
+
+    private static boolean hasTraversal(String rawPath) {
+        String lower = rawPath.toLowerCase(Locale.ROOT);
+        return lower.contains("..") || lower.contains("%2e") || lower.contains("\\") || lower.contains("%5c") || lower.contains("%00");
+    }
+
+    private static String formatStatus(DemoEngine.StatusView s) {
+        return new JsonWriter().begin('{')
+            .kv("ready", s.ready()).kv("phase", s.phase().name())
+            .kv("phaseElapsedMs", s.phaseElapsedMs()).kv("totalElapsedMs", s.totalElapsedMs())
+            .kv("n", s.n()).kv("trainSize", s.trainSize()).kv("quickMode", s.quickMode())
+            .kv("queryCount", s.queryCount()).kv("simdBits", s.simdBits())
+            .kv("maxHeapMiB", s.maxHeapMiB()).kv("error", s.error()).end('}').toString();
+    }
+
+    private static String formatStats(DemoEngine.StatsView s) {
+        return new JsonWriter().begin('{')
+            .kv("n", s.n()).kv("dim", s.dim()).kv("quickMode", s.quickMode()).kv("trainSize", s.trainSize())
+            .kv("flatStoredBytes", s.flatStoredBytes()).kv("hnswRawStoredBytes", s.hnswRawStoredBytes())
+            .kv("pqStoredCodeBytes", s.pqStoredCodeBytes()).kv("pqAllocCodeBytes", s.pqAllocCodeBytes())
+            .kv("pqCodebookBytes", s.pqCodebookBytes()).kv("pqOriginalsTotalBytes", s.pqOriginalsTotalBytes())
+            .kv("evalQueries", s.evalQueries()).kv("pqRerankRecall", s.pqRerankRecall())
+            .kv("pqCodesOnlyRecall", s.pqCodesOnlyRecall()).kv("codesOnlyEncodeMs", s.codesOnlyEncodeMs())
+            .end('}').toString();
+    }
+
+    private static void writeMetric(JsonWriter w, DemoEngine.SearchMetric m) {
+        w.begin('{').kv("medianMs", m.medianMs()).kv("minMs", m.minMs())
+            .kv("maxMs", m.maxMs()).kv("recallAtK", m.recallAtK()).key("results").begin('[');
+        for (SearchResult sr : m.results()) {
+            w.begin('{').kv("id", sr.pointId()).kv("score", sr.score()).end('}');
+        }
+        w.end(']').end('}');
+    }
+
+    private void sendError(HttpExchange ex, int code, String message, boolean includeReadyFalse) throws IOException {
+        JsonWriter w = new JsonWriter().begin('{')
+            .kv("error", message == null ? "" : message).kv("code", code).kv("phase", engine.status().phase().name());
+        if (includeReadyFalse) {
+            w.kv("ready", false);
+        }
+        sendJson(ex, code, w.end('}').toString());
+    }
+
+    private static void sendJson(HttpExchange ex, int code, String json) throws IOException {
+        sendBytes(ex, code, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void sendBytes(HttpExchange ex, int code, String contentType, byte[] body) throws IOException {
+        ex.getResponseHeaders().set("Content-Type", contentType);
+        ex.sendResponseHeaders(code, body.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(body);
+        }
+    }
+
+    private static Map<String, String> parseQuery(String rawQuery) {
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return Map.of();
+        }
+        HashMap<String, String> out = new HashMap<>();
+        for (String pair : rawQuery.split("&")) {
+            int eq = pair.indexOf('=');
+            out.put(eq < 0 ? pair : pair.substring(0, eq), eq < 0 ? "" : pair.substring(eq + 1));
+        }
+        return out;
+    }
+
+    private static int parseInt(String raw, String name) {
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid integer for parameter '" + name + "': " + raw);
+        }
+    }
+
+    private static byte[] loadResource(String path) throws IOException {
+        try (InputStream in = DemoHttpServer.class.getClassLoader().getResourceAsStream(path)) {
+            if (in == null) {
+                throw new IOException("Missing classpath resource: " + path);
+            }
+            return in.readAllBytes();
+        }
+    }
+}
