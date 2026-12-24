@@ -270,7 +270,7 @@ public final class WalWriter implements AutoCloseable {
         return FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
     }
 
-    static FileLock acquireLock(FileChannel ch) throws IOException {
+    public static FileLock acquireLock(FileChannel ch) throws IOException {
         try {
             FileLock acquired = ch.tryLock();
             if (acquired == null) {
@@ -336,7 +336,7 @@ public final class WalWriter implements AutoCloseable {
         return (int) crc.getValue();
     }
 
-    static void closeChannelQuietly(FileChannel ch, Throwable cause) {
+    public static void closeChannelQuietly(FileChannel ch, Throwable cause) {
         try {
             ch.close();
         } catch (Throwable closeErr) {
