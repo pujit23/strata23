@@ -225,18 +225,26 @@ class DemoCoreServerTest {
                 .POST(HttpRequest.BodyPublishers.ofString("[1,2]")).build();
             assertThat(client.send(badBody, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(400);
 
-            // Valid POST with omitted or localhost Origin reaches WP3 503 stub
+            // Valid POST with omitted or localhost Origin reaches lab/404/503 cleanly
             HttpRequest validLab = HttpRequest.newBuilder(URI.create(base + "/api/lab/start"))
                 .header("X-Strata-Token", server.csrfToken())
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
-            assertThat(client.send(validLab, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(503);
+            assertThat(client.send(validLab, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
             assertThat(rawHttpStatus(server.port(),
-                "POST /api/lab/start HTTP/1.1\r\nHost: localhost:" + server.port()
+                "POST /api/lab/add HTTP/1.1\r\nHost: localhost:" + server.port()
                     + "\r\nOrigin: http://localhost:" + server.port()
                     + "\r\nX-Strata-Token: " + server.csrfToken()
                     + "\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"))
                 .isEqualTo(503);
+            assertThat(client.send(HttpRequest.newBuilder(URI.create(base + "/api/lab/unknown"))
+                .header("X-Strata-Token", server.csrfToken())
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(404);
+            assertThat(client.send(HttpRequest.newBuilder(URI.create(base + "/api/lab/reset"))
+                .header("X-Strata-Token", server.csrfToken())
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
 
             // Over 4096 bytes -> 413
             String bigBody = "a".repeat(4097);

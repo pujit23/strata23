@@ -13,6 +13,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
@@ -27,6 +28,7 @@ public final class DemoHttpServer implements AutoCloseable {
     private static final Set<String> STATIC_PATHS = Set.of("/", "/index.html");
 
     private final DemoEngine engine;
+    private final DurabilityLabService lab;
     private final HttpServer server;
     private final ExecutorService httpExecutor;
     private final String token;
@@ -35,7 +37,12 @@ public final class DemoHttpServer implements AutoCloseable {
     private final int boundPort;
 
     public DemoHttpServer(DemoEngine engine, int port) throws IOException {
+        this(engine, new DurabilityLabService(), port);
+    }
+
+    public DemoHttpServer(DemoEngine engine, DurabilityLabService lab, int port) throws IOException {
         this.engine = engine;
+        this.lab = lab;
         this.benchmarkJson = loadResource("dashboard-data.json");
         byte[] raw = new byte[32];
         new SecureRandom().nextBytes(raw);
@@ -69,6 +76,7 @@ public final class DemoHttpServer implements AutoCloseable {
     public void close() {
         server.stop(0);
         httpExecutor.shutdownNow();
+        lab.close();
     }
 
     private void handleRequest(HttpExchange ex) throws IOException {
@@ -89,6 +97,8 @@ public final class DemoHttpServer implements AutoCloseable {
             }
         } catch (DemoEngine.NotReadyException e) {
             sendError(ex, 503, e.getMessage(), true);
+        } catch (DurabilityLabService.LabBusyException e) {
+            sendError(ex, 409, e.getMessage(), false);
         } catch (IllegalArgumentException e) {
             sendError(ex, 400, e.getMessage(), false);
         } catch (RuntimeException e) {
@@ -122,18 +132,42 @@ public final class DemoHttpServer implements AutoCloseable {
                         .kv("count", engine.status().queryCount()).kv("dim", stats.dim()).end('}').toString());
                 }
                 case "/api/search" -> sendJson(ex, 200, handleSearch(ex));
-                case "/api/pca" -> sendError(ex, 503, "PCA projector pending WP3", true);
+                case "/api/pca" -> sendJson(ex, 200, formatPca(engine.requirePca()));
+                case "/api/lab/state" -> sendJson(ex, 200, formatLabState(lab.state()));
                 default -> sendError(ex, 404, "Unknown API route: " + path, false);
             }
             return;
         }
         if ("POST".equals(method) && path.startsWith("/api/lab/")) {
             if (validatePostSecurity(ex)) {
-                sendError(ex, 503, "Durability lab pending WP3", true);
+                if (lab.isBusy()) {
+                    throw new DurabilityLabService.LabBusyException("Durability lab operation already in progress");
+                }
+                sendJson(ex, 200, handleLabPost(ex, path));
             }
             return;
         }
         sendError(ex, 405, "Method not allowed", false);
+    }
+
+    private String handleLabPost(HttpExchange ex, String path) throws IOException {
+        Map<String, String> p = parseQuery(ex.getRequestURI().getRawQuery());
+        DurabilityLabService.LabState st = switch (path) {
+            case "/api/lab/start" -> lab.start(engine.status().ready() ? engine.requireStats().dim() : 128);
+            case "/api/lab/add" -> lab.addVectors(engine.requireBaseSample(500), parseInt(p.getOrDefault("count", "100"), "count"));
+            case "/api/lab/delete" -> lab.deleteVectors(parseInt(p.getOrDefault("count", "10"), "count"));
+            case "/api/lab/seal" -> lab.sealNow();
+            case "/api/lab/torn" -> lab.simulateTornWrite(parseInt(p.getOrDefault("bytes", "12"), "bytes"));
+            case "/api/lab/kill" -> lab.killAndRecover(
+                p.containsKey("targetAck") ? parseInt(p.get("targetAck"), "targetAck") : null,
+                parseInt(p.getOrDefault("autoSealOps", "0"), "autoSealOps"));
+            case "/api/lab/reset" -> lab.reset();
+            default -> {
+                sendError(ex, 404, "Unknown lab route: " + path, false);
+                yield null;
+            }
+        };
+        return st == null ? null : formatLabState(st);
     }
 
     private String handleSearch(HttpExchange ex) {
@@ -143,13 +177,20 @@ public final class DemoHttpServer implements AutoCloseable {
         int ef = parseInt(params.getOrDefault("ef", "64"), "ef");
         int r = parseInt(params.getOrDefault("r", "100"), "r");
         DemoEngine.AllSearch res = engine.search(q, k, ef, r);
+        PcaProjector pca = engine.requirePca();
+        float[] qPca = pca.project(res.query());
+        Set<Long> exactIds = new HashSet<>();
+        for (SearchResult sr : res.flat().results()) {
+            exactIds.add(sr.pointId());
+        }
         JsonWriter w = new JsonWriter().begin('{')
             .kv("queryId", res.queryId()).kv("k", res.k())
             .kv("ef", res.ef()).kv("r", res.r()).kv("repeats", res.repeats());
-        writeMetric(w.key("flat"), res.flat());
-        writeMetric(w.key("hnsw"), res.hnsw());
-        writeMetric(w.key("pqRerank"), res.pqRerank());
-        writeMetric(w.key("pqCodesOnly"), res.pqCodesOnly());
+        writePoint2D(w.key("queryPca"), qPca);
+        writeMetric(w.key("flat"), res.flat(), null);
+        writeMetric(w.key("hnsw"), res.hnsw(), exactIds);
+        writeMetric(w.key("pqRerank"), res.pqRerank(), exactIds);
+        writeMetric(w.key("pqCodesOnly"), res.pqCodesOnly(), exactIds);
         return w.end('}').toString();
     }
 
@@ -218,13 +259,51 @@ public final class DemoHttpServer implements AutoCloseable {
             .end('}').toString();
     }
 
-    private static void writeMetric(JsonWriter w, DemoEngine.SearchMetric m) {
+    private void writeMetric(JsonWriter w, DemoEngine.SearchMetric m, Set<Long> exactIds) {
         w.begin('{').kv("medianMs", m.medianMs()).kv("minMs", m.minMs())
             .kv("maxMs", m.maxMs()).kv("recallAtK", m.recallAtK()).key("results").begin('[');
         for (SearchResult sr : m.results()) {
-            w.begin('{').kv("id", sr.pointId()).kv("score", sr.score()).end('}');
+            w.begin('{').kv("id", sr.pointId()).kv("score", sr.score());
+            if (exactIds != null) {
+                w.kv("differsFromExact", !exactIds.contains(sr.pointId()));
+            }
+            float[] pt = engine.projectPoint(sr.pointId());
+            if (pt != null) {
+                writePoint2D(w.key("pca"), pt);
+            }
+            w.end('}');
         }
         w.end(']').end('}');
+    }
+
+    private static String formatPca(PcaProjector p) {
+        JsonWriter w = new JsonWriter().begin('{')
+            .kv("sampleCount", p.samplePoints().length).kv("totalBaseCount", p.totalBaseCount())
+            .kv("explainedNote", "PCA onto 2 dimensions discards remaining variance; screen distances are approximate.")
+            .key("points").begin('[');
+        for (float[] pt : p.samplePoints()) {
+            writePoint2D(w, pt);
+        }
+        return w.end(']').end('}').toString();
+    }
+
+    private static void writePoint2D(JsonWriter w, float[] pt) {
+        w.begin('[').num(pt[0]).num(pt[1]).end(']');
+    }
+
+    private static String formatLabState(DurabilityLabService.LabState s) {
+        JsonWriter w = new JsonWriter().begin('{')
+            .kv("phase", s.phase().name()).kv("badge", s.badge()).kv("tempDirName", s.tempDirName())
+            .kv("active", s.active()).kv("size", s.size()).kv("segmentCount", s.segmentCount())
+            .kv("checkpointLsn", s.checkpointLsn()).kv("manifestGeneration", s.manifestGeneration())
+            .kv("openedReplayedRecords", s.openedReplayedRecords()).kv("walBytes", s.walBytes())
+            .kv("tornTailBytesCut", s.tornTailBytesCut()).kv("lastAcked", s.lastAcked())
+            .kv("lastRecoveredOps", s.lastRecoveredOps()).kv("lastOp", s.lastOp())
+            .kv("error", s.error()).key("events").begin('[');
+        for (String ev : s.events()) {
+            w.str(ev);
+        }
+        return w.end(']').end('}').toString();
     }
 
     private void sendError(HttpExchange ex, int code, String message, boolean includeReadyFalse) throws IOException {
@@ -237,6 +316,9 @@ public final class DemoHttpServer implements AutoCloseable {
     }
 
     private static void sendJson(HttpExchange ex, int code, String json) throws IOException {
+        if (json == null) {
+            return;
+        }
         sendBytes(ex, code, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
     }
 

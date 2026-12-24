@@ -57,6 +57,7 @@ public final class DemoEngine implements AutoCloseable {
     private volatile StatsView stats;
     private volatile float[][] queries;
     private volatile float[][] baseVectors;
+    private volatile PcaProjector pca;
     private volatile boolean closed;
     private final AtomicBoolean indexesClosed = new AtomicBoolean();
 
@@ -114,6 +115,23 @@ public final class DemoEngine implements AutoCloseable {
         return base.length <= maxCount ? base : Arrays.copyOf(base, maxCount);
     }
 
+    public PcaProjector requirePca() {
+        PcaProjector p = pca;
+        if (closed || p == null || phase != Phase.READY) {
+            throw new NotReadyException(phase);
+        }
+        return p;
+    }
+
+    public float[] projectPoint(long id) {
+        PcaProjector p = pca;
+        float[][] base = baseVectors;
+        if (p == null || base == null || id < 0 || id >= base.length) {
+            return null;
+        }
+        return p.project(base[(int) id]);
+    }
+
     public AllSearch search(int q, int k, int ef, int r) {
         if (closed || phase != Phase.READY) {
             throw new NotReadyException(phase);
@@ -159,6 +177,11 @@ public final class DemoEngine implements AutoCloseable {
             pqCodesOnly = new PqFlatIndex(pq, DistanceFunction.EUCLIDEAN, false);
             if (!addAll(pqCodesOnly, ds.base())) return;
             double codesOnlyMs = (System.nanoTime() - tc0) / 1e6;
+
+            setPhase(Phase.COMPUTING_PCA);
+            float[][] pcaSample = ds.base().length <= 3_000 ? ds.base() : Arrays.copyOf(ds.base(), 3_000);
+            this.pca = PcaProjector.fit(pcaSample, ds.base().length, SEED);
+            if (closed) return;
 
             setPhase(Phase.WARMING_UP);
             int warmN = Math.min(200, ds.queries().length);

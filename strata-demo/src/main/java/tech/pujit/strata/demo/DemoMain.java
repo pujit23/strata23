@@ -16,9 +16,11 @@ public final class DemoMain {
             CliConfig cfg = parseArgs(args);
             validateDataDir(cfg.dataDir());
             DemoEngine engine = new DemoEngine(cfg.n(), cfg.trainSize(), cfg.quickMode());
-            DemoHttpServer server = new DemoHttpServer(engine, cfg.port());
+            DurabilityLabService lab = new DurabilityLabService();
+            DemoHttpServer server = new DemoHttpServer(engine, lab, cfg.port());
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 server.close();
+                lab.close();
                 engine.close();
             }, "strata-demo-shutdown"));
             server.start();
