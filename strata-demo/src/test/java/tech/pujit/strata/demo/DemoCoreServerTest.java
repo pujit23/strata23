@@ -166,6 +166,15 @@ class DemoCoreServerTest {
             assertThat(idxHtml.statusCode()).isEqualTo(200);
             assertThat(idxHtml.body()).contains(server.csrfToken());
 
+            for (String asset : List.of("/css/app.css", "/js/app.js", "/js/view-search.js",
+                "/js/view-benchmarks.js", "/js/view-memory.js", "/js/view-durability.js", "/js/view-architecture.js")) {
+                HttpResponse<String> res = get(client, server.port(), asset);
+                assertThat(res.statusCode()).isEqualTo(200);
+                assertThat(res.body()).doesNotContain("http://").doesNotContain("https://");
+            }
+            assertThat(get(client, server.port(), "/fonts/Fraunces-SemiBold.woff2").statusCode()).isEqualTo(200);
+            assertThat(get(client, server.port(), "/fonts/OFL.txt").statusCode()).isEqualTo(200);
+
             for (String bad : List.of("/..%2fetc/passwd", "/%2e%2e/foo", "/../secret", "/a%5cb", "/a%00b", "/etc/passwd", "/app.js")) {
                 HttpResponse<String> r = get(client, server.port(), bad);
                 assertThat(r.statusCode()).isEqualTo(404);

@@ -25,7 +25,22 @@ import java.util.concurrent.Executors;
 public final class DemoHttpServer implements AutoCloseable {
 
     private static final int MAX_POST_BYTES = 4096;
-    private static final Set<String> STATIC_PATHS = Set.of("/", "/index.html");
+    private static final Map<String, String> STATIC_FILES = Map.ofEntries(
+        Map.entry("/", "static/index.html"),
+        Map.entry("/index.html", "static/index.html"),
+        Map.entry("/css/app.css", "static/css/app.css"),
+        Map.entry("/js/app.js", "static/js/app.js"),
+        Map.entry("/js/view-search.js", "static/js/view-search.js"),
+        Map.entry("/js/view-benchmarks.js", "static/js/view-benchmarks.js"),
+        Map.entry("/js/view-memory.js", "static/js/view-memory.js"),
+        Map.entry("/js/view-durability.js", "static/js/view-durability.js"),
+        Map.entry("/js/view-architecture.js", "static/js/view-architecture.js"),
+        Map.entry("/fonts/Fraunces-SemiBold.woff2", "static/fonts/Fraunces-SemiBold.woff2"),
+        Map.entry("/fonts/IBMPlexSans-Regular.woff2", "static/fonts/IBMPlexSans-Regular.woff2"),
+        Map.entry("/fonts/IBMPlexSans-Medium.woff2", "static/fonts/IBMPlexSans-Medium.woff2"),
+        Map.entry("/fonts/IBMPlexSans-SemiBold.woff2", "static/fonts/IBMPlexSans-SemiBold.woff2"),
+        Map.entry("/fonts/OFL.txt", "static/fonts/OFL.txt")
+    );
 
     private final DemoEngine engine;
     private final DurabilityLabService lab;
@@ -111,12 +126,25 @@ public final class DemoHttpServer implements AutoCloseable {
             sendError(ex, 405, "Method not allowed", false);
             return;
         }
-        if (!STATIC_PATHS.contains(rawPath)) {
+        String resource = STATIC_FILES.get(rawPath);
+        if (resource == null) {
             sendError(ex, 404, "Static asset not found", false);
             return;
         }
-        ex.getResponseHeaders().set("Cache-Control", "no-store");
-        sendBytes(ex, 200, "text/html; charset=utf-8", indexHtml);
+        if ("/".equals(rawPath) || "/index.html".equals(rawPath)) {
+            ex.getResponseHeaders().set("Cache-Control", "no-store");
+            sendBytes(ex, 200, "text/html; charset=utf-8", indexHtml);
+            return;
+        }
+        sendBytes(ex, 200, mimeType(rawPath), loadResource(resource));
+    }
+
+    private static String mimeType(String path) {
+        if (path.endsWith(".css")) return "text/css; charset=utf-8";
+        if (path.endsWith(".js")) return "text/javascript; charset=utf-8";
+        if (path.endsWith(".woff2")) return "font/woff2";
+        if (path.endsWith(".txt")) return "text/plain; charset=utf-8";
+        return "application/octet-stream";
     }
 
     private void handleApi(HttpExchange ex, String path) throws IOException {
