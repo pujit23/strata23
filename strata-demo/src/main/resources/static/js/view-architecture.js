@@ -23,7 +23,7 @@ export function initArchitectureView() {
       <header class="card-head">
         <div>
           <h2>STRATA Core &amp; Storage Stack (Stages 1&ndash;4b shipped, Stage 5 in progress)</h2>
-          <p class="card-sub">Verified 303 tests (252 <code>strata-core</code> + 32 <code>strata-storage</code> + 19 <code>strata-demo</code>; 0 failures) at commit <code>d310dda</code> (+ uncommitted WP4 UI edits). Deepest layer sits at the bottom.</p>
+          <p class="card-sub">Verified 303 tests (252 <code>strata-core</code> + 32 <code>strata-storage</code> + 19 <code>strata-demo</code>; 0 failures) at commit <code>fd08f1d</code>. Deepest layer sits at the bottom.</p>
         </div>
         <span class="badge badge-kind-docs"><span class="b-box" aria-hidden="true"></span>DOCS</span>
       </header>

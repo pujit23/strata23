@@ -1,6 +1,6 @@
 # STRATA Implementation Status (`v0.1.0`)
 
-This document records the verified implementation status of every subsystem currently in the repository (`284` passing tests total across `strata-core` (`252`) and `strata-storage` (`32`)).
+This document records the verified implementation status of every subsystem currently in the repository (`303` passing tests total across `strata-core` (`252`), `strata-storage` (`32`), and `strata-demo` (`19`)).
 
 Status labels:
 - **Implemented / Tested**: Working logic verified by automated unit, differential, property-based (jqwik), or oracle tests.
@@ -27,12 +27,42 @@ Status labels:
 > - **Crash Gate S1–S7 (`SegmentCrashTest` + `SegmentedDurableIndexTest`):** **PASS** (`284` total tests; `0` skips on Windows): `openedReplayedRecords()` exact counts (`10` after `90`-op seal + `10` ops, `0` after immediate seal), full S0–S8 commit-point reconstruction, every-byte temp segment & temp manifest truncation, `W2` `0..15 B` prefix truncation, unlisted `0..15 B` orphan `v2` WAL cleanup, post-attach unlink-failure `WalWriter`/`FileLock` release (`Assumptions` probe on Windows), Condition-2 old `W1` handling, every-byte `XOR 0x01` flips, `3 × 3` seeded `FlatIndex` parity, fast-path/bitset TRAP scans, and child-JVM `Process.destroyForcibly()` kills + cross-JVM lock checks (S6 kill points are ack-count based and do not target the seal window; S2 covers each seal step).
 > - **Benchmarks (ungated):** Checkpointed `open()` (`90k` sealed + `10k` active WAL, ~`0.13–0.16 s`) vs whole-log `open()` (`100k` unsealed WAL, ~`1.4–1.8 s`) ran **roughly an order of magnitude** faster (`25.4–30.9 ms` standalone `CRC32` over `52.00 MB`); `100k` `seal()` `0.5–2.0 s` (variance cause not investigated; `52,000,176 B` on disk); retained Java heap ~`102 B/live ID` at `100k` (`10,176,776 ± 58 B`; `1M` ~`97 MiB` is an extrapolation); warmed search over `1, 4, 16, 64` clean segments ~`8–12 ms/query` with no measurable difference **when all entries are live** (dead-entry scan cost not measured; do not claim segment count is free in general). See [benchmarks/results/stage4b-segments.md](../benchmarks/results/stage4b-segments.md).
 
+> **Stage 5 Live Demo Dashboard (`strata-demo`, `http://127.0.0.1:8080/`):**
+> - **How to Run:** `.\gradlew.bat :strata-demo:installDist`, then run `.\strata-demo\build\install\strata-demo\bin\strata-demo.bat --data C:\data\sift\sift --port 8080` under Java 25 (add `--quick` for a `20k` rehearsal).
+> - **Measured `100k` Startup Time:** **About `4 minutes` at `100k`** (`201–253 s`, dominated by PQ `k`-means++ training over `100k` `sift_learn` vectors).
+> - **Explicitly Not Built:** Typed metadata filters and the cost-based query planner are **not built**, nor are segment compaction, concurrent readers/epochs, durable HNSW/PQ, IVF, or PQ `COSINE`.
+> - **Tests & Fonts:** `19` `strata-demo` tests pass (`DemoCoreServerTest`, `DemoDurabilityPcaTest`). `Fraunces` and `IBM Plex Sans` `.woff2` files and `OFL.txt` are bundled inside `strata-demo/src/main/resources/static/fonts/` with zero external URLs.
+
 ---
 
 ## Subsystem Status Matrix
 
 | Subsystem | Module | Status | Notes |
-|---|---|---|---|
+|> **Stage 5 Live Demo Dashboard (`strata-demo`, `http://127.0.0.1:8080/`):**
+> - **How to Run:** `.\gradlew.bat :strata-demo:installDist`, then run `.\strata-demo\build\install\strata-demo\bin\strata-demo.bat --data C:\data\sift\sift --port 8080` under Java 25 (add `--quick` for a `20k` rehearsal).
+> - **Measured `100k` Startup Time:** **About `4 minutes` at `100k`** (`201–253 s`, dominated by PQ `k`-means++ training over `100k` `sift_learn` vectors).
+> - **Explicitly Not Built:** Typed metadata filters and the cost-based query planner are **not built**, nor are segment compaction, concurrent readers/epochs, durable HNSW/PQ, IVF, or PQ `COSINE`.
+> - **Tests & Fonts:** `19` `strata-demo` tests pass (`DemoCoreServerTest`, `DemoDurabilityPcaTest`). `Fraunces` and `IBM Plex Sans` `.woff2` files and `OFL.txt` are bundled inside `strata-demo/src/main/resources/static/fonts/` with zero external URLs.
+
+---|> **Stage 5 Live Demo Dashboard (`strata-demo`, `http://127.0.0.1:8080/`):**
+> - **How to Run:** `.\gradlew.bat :strata-demo:installDist`, then run `.\strata-demo\build\install\strata-demo\bin\strata-demo.bat --data C:\data\sift\sift --port 8080` under Java 25 (add `--quick` for a `20k` rehearsal).
+> - **Measured `100k` Startup Time:** **About `4 minutes` at `100k`** (`201–253 s`, dominated by PQ `k`-means++ training over `100k` `sift_learn` vectors).
+> - **Explicitly Not Built:** Typed metadata filters and the cost-based query planner are **not built**, nor are segment compaction, concurrent readers/epochs, durable HNSW/PQ, IVF, or PQ `COSINE`.
+> - **Tests & Fonts:** `19` `strata-demo` tests pass (`DemoCoreServerTest`, `DemoDurabilityPcaTest`). `Fraunces` and `IBM Plex Sans` `.woff2` files and `OFL.txt` are bundled inside `strata-demo/src/main/resources/static/fonts/` with zero external URLs.
+
+---|> **Stage 5 Live Demo Dashboard (`strata-demo`, `http://127.0.0.1:8080/`):**
+> - **How to Run:** `.\gradlew.bat :strata-demo:installDist`, then run `.\strata-demo\build\install\strata-demo\bin\strata-demo.bat --data C:\data\sift\sift --port 8080` under Java 25 (add `--quick` for a `20k` rehearsal).
+> - **Measured `100k` Startup Time:** **About `4 minutes` at `100k`** (`201–253 s`, dominated by PQ `k`-means++ training over `100k` `sift_learn` vectors).
+> - **Explicitly Not Built:** Typed metadata filters and the cost-based query planner are **not built**, nor are segment compaction, concurrent readers/epochs, durable HNSW/PQ, IVF, or PQ `COSINE`.
+> - **Tests & Fonts:** `19` `strata-demo` tests pass (`DemoCoreServerTest`, `DemoDurabilityPcaTest`). `Fraunces` and `IBM Plex Sans` `.woff2` files and `OFL.txt` are bundled inside `strata-demo/src/main/resources/static/fonts/` with zero external URLs.
+
+---|> **Stage 5 Live Demo Dashboard (`strata-demo`, `http://127.0.0.1:8080/`):**
+> - **How to Run:** `.\gradlew.bat :strata-demo:installDist`, then run `.\strata-demo\build\install\strata-demo\bin\strata-demo.bat --data C:\data\sift\sift --port 8080` under Java 25 (add `--quick` for a `20k` rehearsal).
+> - **Measured `100k` Startup Time:** **About `4 minutes` at `100k`** (`201–253 s`, dominated by PQ `k`-means++ training over `100k` `sift_learn` vectors).
+> - **Explicitly Not Built:** Typed metadata filters and the cost-based query planner are **not built**, nor are segment compaction, concurrent readers/epochs, durable HNSW/PQ, IVF, or PQ `COSINE`.
+> - **Tests & Fonts:** `19` `strata-demo` tests pass (`DemoCoreServerTest`, `DemoDurabilityPcaTest`). `Fraunces` and `IBM Plex Sans` `.woff2` files and `OFL.txt` are bundled inside `strata-demo/src/main/resources/static/fonts/` with zero external URLs.
+
+---|
 | **Gradle Multi-Module Build & CI** | Root / `.github/workflows/ci.yml` | **Implemented / Tested** | Gradle 9.1.0, Java 25 toolchain, `--add-modules jdk.incubator.vector`, `--enable-native-access=ALL-UNNAMED`; 512-bit vectors observed in GitHub Actions CI log (`[SIMD] FloatVector.SPECIES_PREFERRED.vectorBitSize()=512`), local benchmarks run on 256-bit AVX2. |
 | **Vector Distance Kernels** | `strata-core` (`VectorDistance`, `ScalarDistance`) | **Implemented / Tested** | L2², Cosine, negated Dot Product over `float[]` and `MemorySegment`-vs-`MemorySegment` (`VectorDistanceTest`: 10 tests; `ScalarDifferentialTest`: 163 tests; `DistancePropertiesTest`: 4 jqwik property tests). |
 | **Search Result Ordering** | `strata-core` (`SearchResult`) | **Implemented / Tested** | Ascending distance score, tie-breaking by ascending `pointId` (`SearchResultTest`: 3 tests). |
@@ -44,4 +74,5 @@ Status labels:
 | **Product Quantization & Compressed Index** | `strata-core` (`ProductQuantizer`, `KMeans`, `PqFlatIndex`) | **Implemented / Tested** | Immutable 8-bit scalar per-subspace Lloyd k-means (`ProductQuantizerTest`: 8 tests) and off-heap code store with optional off-heap raw originals for exact re-ranking (`PqFlatIndexTest`: 6 tests). Known limits: insert-only, `COSINE` unsupported, 8-bit only, no IVF, not thread-safe, scalar training slow (~`3–4` min for `100k` vectors), validated on `SIFT1M 100k` prefix only, full `1M` not run. |
 | **Binary WAL, Crash Recovery & Durable Index** | `strata-storage` (`WalWriter`, `WalReader`, `WalRecovery`, `DurableFlatIndex`, `WalReport`) | **Implemented / Tested** | Little-endian CRC32 binary `v1`/`v2` WAL, torn-tail truncation + loud mid-log corruption, `minReplayLsn` skipping, Option B `delete`, fail-stop semantics, and `FlatIndex` durability (`WalWriterReaderTest`: 5 tests; `WalRecoveryDurableIndexTest`: 5 tests; `WalCrashTest`: 4 tests; `WalReport` standalone harness). Limits: single writer, not thread-safe, `FlatIndex` only, whole-log startup replay, last-record bit flips drop silently, forward-probe false positive (`MAX_FRAME_BYTES` bound), logged mutations commit even if apply throws, Windows read-block under writer lock, sampled earlier-record C2 flips. Results in [benchmarks/results/stage4a-wal.md](../benchmarks/results/stage4a-wal.md). |
 | **Sealed Segments, Manifest & Checkpointed Durability** | `strata-storage` (`SegmentedDurableIndex`, `SealedSegment`, `StorageManifest`, `SegmentReport`) | **Implemented / Tested** | Memory-mapped immutable `SealedSegment` files with embedded tombstones, atomic binary `StorageManifest`, rotated `v2` WAL, `openedReplayedRecords()` accessor, `deadSlots` bitset + `segLiveCount == entryCount` fast-path search (`SealedSegmentManifestTest`: 5 tests; `SegmentedDurableIndexTest`: 9 tests; `SegmentCrashTest`: 4 tests; `SegmentReport` standalone harness). Pre-4a `WalRecord`, `WalRecordTest` (`2` tests), `WriteAheadLog`, `Segment`, and `TombstoneStore` removed in Stage 4b WP2 (`8280482`). Limits: no compaction, $O(N)$ `liveSegMap` heap, `CRC32`-verified segments on open, blocking `seal()`, single writer / not thread-safe, `FlatIndex` only (HNSW/PQ non-durable), no Windows directory `fsync`, strict missing/corrupt `MANIFEST` failure; typed filters & planner are Stage 4c Planned. Results in [benchmarks/results/stage4b-segments.md](../benchmarks/results/stage4b-segments.md). |
+| **Live Demo Dashboard** | `strata-demo` (`DemoHttpServer`, `DemoEngine`, `DurabilityLabService`, `DemoLabChildMain`, `PcaProjector`, `static/`) | **Implemented / Tested** | Loopback JDK `HttpServer` with two-executor isolation, host/origin/`X-Strata-Token` CSRF hardening, bundled OFL fonts, and five vanilla ES-module views (`Search`, `Benchmarks`, `Memory & PQ`, `Durability Lab`, `Architecture`); startup takes ~`4 min` at `100k` (`--quick` `20k` rehearsal). Typed metadata filters & query planner remain **Not built** (`DemoCoreServerTest` + `DemoDurabilityPcaTest`: 19 tests). |
 | **Dataset Generators** | `benchmarks/` (`datasets.py`, `generate_filtered.py`) | **Implemented** | Generates synthetic normalized vectors and structured JSONL payloads. |
