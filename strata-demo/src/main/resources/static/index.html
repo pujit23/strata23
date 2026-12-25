@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en" data-present="false">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <script>
+    try {
+      const saved = localStorage.getItem('strata-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <meta name="strata-token" content="__STRATA_TOKEN__">
+  <title>Search &amp; 2D Map | STRATA Single-Node Vector Engine</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div class="shell">
+    <aside class="strata-rail" aria-label="Dashboard views">
+      <div class="rail-head">
+        <div class="rail-top">
+          <div class="wordmark">STRATA</div>
+          <div class="rail-tools">
+            <button id="btn-present" type="button" class="tool-btn" aria-pressed="false" title="Toggle lecture-hall present mode (P)">P</button>
+            <button id="btn-theme" type="button" class="tool-btn" aria-pressed="false" aria-label="Switch to light theme" title="Toggle light or dark theme">
+              <svg class="icon-sun" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16">
+                <circle cx="10" cy="10" r="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                <path d="M10 2v2.2M10 15.8V18M2 10h2.2M15.8 10H18M4.3 4.3l1.6 1.6M14.1 14.1l1.6 1.6M15.7 4.3l-1.6 1.6M5.9 14.1l-1.6 1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/>
+              </svg>
+              <svg class="icon-moon" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16">
+                <path d="M13.8 13.4A6.2 6.2 0 0 1 6.6 6.2c0-.8.1-1.5.4-2.2A7 7 0 1 0 16 13c-.7.3-1.4.4-2.2.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p class="brand-sub">Single-node core &middot; Java 25</p>
+      </div>
+
+      <div class="rail-caption">Views</div>
+      <nav aria-label="Primary">
+        <ul class="stratum-list">
+          <li>
+            <button type="button" class="stratum-btn is-active" data-view="search" aria-current="page">
+              <span class="stratum-label">Search &amp; 2D Map</span>
+              <span class="badge badge-kind-live"><span class="b-dot" aria-hidden="true"></span>LIVE</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="stratum-btn" data-view="benchmarks">
+              <span class="stratum-label">Benchmarks</span>
+              <span class="badge badge-kind-recorded"><span class="b-ring" aria-hidden="true"></span>RECORDED</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="stratum-btn" data-view="memory">
+              <span class="stratum-label">Memory &amp; PQ</span>
+              <span class="badge badge-kind-live"><span class="b-dot" aria-hidden="true"></span>LIVE</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="stratum-btn" data-view="durability">
+              <span class="stratum-label">Durability Lab</span>
+              <span class="badge badge-kind-live"><span class="b-dot" aria-hidden="true"></span>LIVE</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="stratum-btn" data-view="architecture">
+              <span class="stratum-label">Architecture</span>
+              <span class="badge badge-kind-docs"><span class="b-box" aria-hidden="true"></span>DOCS</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+
+      <footer class="rail-foot">
+        <dl class="sys-meta">
+          <div><dt>Engine</dt><dd id="meta-phase">STARTING</dd></div>
+          <div><dt>Dataset</dt><dd id="meta-n">—</dd></div>
+          <div><dt>PQ Learn</dt><dd id="meta-train">—</dd></div>
+          <div><dt>Vector API</dt><dd id="meta-simd">—</dd></div>
+          <div><dt>JVM Heap</dt><dd id="meta-heap">—</dd></div>
+        </dl>
+      </footer>
+    </aside>
+
+    <main id="main-content" class="stage">
+      <header class="view-header">
+        <div>
+          <h1 id="view-title" tabindex="-1">Live Vector Search &amp; 2D Map</h1>
+          <p id="view-subtitle" class="view-subtitle">Three ways to find the most similar vectors: check all of them, follow a graph, or compare compressed copies.</p>
+        </div>
+        <div class="header-badges">
+          <span id="mode-pill" class="scope-pill" hidden></span>
+          <span id="view-badge" class="badge badge-kind-live"><span class="b-dot" aria-hidden="true"></span>LIVE</span>
+        </div>
+      </header>
+
+      <div id="loading-banner" class="loading-banner" role="status" aria-live="polite">
+        <span class="pulse-square" aria-hidden="true"></span>
+        <span id="loading-text">Connecting to STRATA engine…</span>
+      </div>
+
+      <section id="view-search" class="view-panel" aria-label="Search view">
+        <form id="search-controls" class="controls-bar" onsubmit="return false">
+          <div class="ctrl-group">
+            <label for="ctrl-q">Query ID</label>
+            <div class="ctrl-inline">
+              <input id="ctrl-q" type="number" min="0" max="99" step="1" value="1" inputmode="numeric">
+              <button id="ctrl-rand" type="button" class="btn-secondary" title="Pick a random query vector from 0 to 99">Random</button>
+              <button id="ctrl-disagree" type="button" class="btn-secondary" title="Scan loaded queries to find one where HNSW or PQ disagrees with Flat exact results">Find query where they disagree</button>
+            </div>
+          </div>
+          <div class="ctrl-group">
+            <label for="ctrl-k">Top k</label>
+            <select id="ctrl-k" title="Number of nearest neighbors returned per method">
+              <option value="5">5</option>
+              <option value="10" selected>10</option>
+              <option value="20">20</option>
+              <option value="50">50</option>
+            </select>
+          </div>
+          <div class="ctrl-group">
+            <label for="ctrl-ef">HNSW efSearch</label>
+            <select id="ctrl-ef" title="Dynamic candidate beam width during HNSW search; higher gives better recall at higher latency">
+              <option value="16">16</option>
+              <option value="32">32</option>
+              <option value="64" selected>64</option>
+              <option value="128">128</option>
+              <option value="256">256</option>
+            </select>
+          </div>
+          <div class="ctrl-group">
+            <label for="ctrl-r">PQ shortlist R</label>
+            <select id="ctrl-r" title="Number of approximate code-table candidates re-scored with exact distances">
+              <option value="10">10</option>
+              <option value="50">50</option>
+              <option value="100" selected>100</option>
+              <option value="200">200</option>
+            </select>
+          </div>
+          <div class="ctrl-status-wrap">
+            <p id="search-status" class="search-status" role="status" aria-live="polite">Waiting for index startup…</p>
+          </div>
+        </form>
+
+        <div class="search-grid">
+          <div class="columns-band">
+            <article class="index-col col-flat" data-method="flat">
+              <header class="col-head">
+                <div class="col-title-row">
+                  <span class="shape-glyph shape-square" aria-hidden="true"></span>
+                  <h2 title="Exact L2-squared scan over contiguous off-heap FloatVector MemorySegments">Flat</h2>
+                  <span class="col-spec">Exact oracle</span>
+                </div>
+                <p class="col-plain">Compares the query with every vector. Exact, but slowest.</p>
+                <dl class="col-metrics">
+                  <div>
+                    <dt title="Median latency across 5 repeated single-threaded queries after warmup">Median (5 runs)</dt>
+                    <dd id="flat-ms" class="tnum">—</dd>
+                  </div>
+                  <div>
+                    <dt title="Reference ground truth for this query over the loaded base vectors">Recall@k</dt>
+                    <dd id="flat-recall" class="tnum">—</dd>
+                  </div>
+                  <div class="metric-span">
+                    <dt title="Minimum to maximum query latency across 5 repeated runs">Min&ndash;max:</dt>
+                    <dd id="flat-range" class="tnum">—</dd>
+                  </div>
+                </dl>
+              </header>
+              <div class="table-wrap" tabindex="0" role="region" aria-label="Flat exact results">
+                <table class="tbl-flat">
+                  <thead><tr><th scope="col">#</th><th scope="col">ID</th><th scope="col">L2&sup2; Dist</th></tr></thead>
+                  <tbody id="tbody-flat"></tbody>
+                </table>
+              </div>
+              <p class="col-miss" title="Reference exact top-k set">Exact top-<span id="flat-k-label">10</span> baseline</p>
+            </article>
+
+            <article class="index-col col-hnsw" data-method="hnsw">
+              <header class="col-head">
+                <div class="col-title-row">
+                  <span class="shape-glyph shape-triangle" aria-hidden="true"></span>
+                  <h2 title="Hierarchical Navigable Small World multi-layer graph index (M=16, efConstruction=200)">HNSW</h2>
+                  <span class="col-spec">M=16, efC=200</span>
+                </div>
+                <p class="col-plain">Walks a graph of neighbors. Fast, but can miss some.</p>
+                <dl class="col-metrics">
+                  <div>
+                    <dt title="Median latency across 5 repeated single-threaded queries after warmup">Median (5 runs)</dt>
+                    <dd id="hnsw-ms" class="tnum">—</dd>
+                  </div>
+                  <div>
+                    <dt title="Fraction of Flat exact top-k IDs found by HNSW at this efSearch">Recall@k vs Flat</dt>
+                    <dd id="hnsw-recall" class="tnum">—</dd>
+                  </div>
+                  <div class="metric-span">
+                    <dt title="Minimum to maximum query latency across 5 repeated runs">Min&ndash;max:</dt>
+                    <dd id="hnsw-range" class="tnum">—</dd>
+                  </div>
+                </dl>
+              </header>
+              <div class="table-wrap" tabindex="0" role="region" aria-label="HNSW search results">
+                <table class="tbl-approx">
+                  <thead><tr><th scope="col">#</th><th scope="col">ID</th><th scope="col">Status</th></tr></thead>
+                  <tbody id="tbody-hnsw"></tbody>
+                </table>
+              </div>
+              <p id="hnsw-missed" class="col-miss" title="Flat oracle IDs absent from HNSW top-k results"></p>
+            </article>
+
+            <article class="index-col col-pq" data-method="pqRerank">
+              <header class="col-head">
+                <div class="col-title-row">
+                  <span class="shape-glyph shape-circle" aria-hidden="true"></span>
+                  <h2 title="Product Quantization with 16 byte codes per vector plus exact top-R vector re-ranking">PQ + Rerank</h2>
+                  <span class="col-spec">M=16, 8-bit</span>
+                </div>
+                <p class="col-plain">Compares compressed copies, then re-checks the best ones. Can miss some.</p>
+                <dl class="col-metrics">
+                  <div>
+                    <dt title="Median latency across 5 repeated single-threaded queries after warmup">Median (5 runs)</dt>
+                    <dd id="pq-ms" class="tnum">—</dd>
+                  </div>
+                  <div>
+                    <dt title="Fraction of Flat exact top-k IDs preserved after Asymmetric Distance + top-R exact re-rank">Recall@k vs Flat</dt>
+                    <dd id="pq-recall" class="tnum">—</dd>
+                  </div>
+                  <div class="metric-span">
+                    <dt title="Minimum to maximum query latency across 5 repeated runs">Min&ndash;max:</dt>
+                    <dd id="pq-range" class="tnum">—</dd>
+                  </div>
+                </dl>
+              </header>
+              <div class="table-wrap" tabindex="0" role="region" aria-label="PQ reranked search results">
+                <table class="tbl-approx">
+                  <thead><tr><th scope="col">#</th><th scope="col">ID</th><th scope="col">Status</th></tr></thead>
+                  <tbody id="tbody-pq"></tbody>
+                </table>
+              </div>
+              <p id="pq-missed" class="col-miss" title="Flat oracle IDs absent from PQ + Rerank top-k results"></p>
+            </article>
+          </div>
+
+          <aside class="pca-band" aria-label="2D PCA neighborhood map">
+            <header class="pca-head">
+              <div class="pca-title-bar">
+                <div>
+                  <h2>2D PCA Neighborhood</h2>
+                  <p id="pca-sample-label" class="pca-sub">Loading base sample…</p>
+                </div>
+                <button id="btn-pca-zoom" type="button" class="btn-secondary btn-compact" aria-pressed="false" title="Zoom scatter bounds to Query + top-k Flat, HNSW, and PQ neighbor coordinates">Zoom to neighbors</button>
+              </div>
+              <ul class="pca-legend">
+                <li><span class="shape-glyph shape-diamond color-query" aria-hidden="true"></span>Query</li>
+                <li><span class="shape-glyph shape-outline-square" aria-hidden="true"></span>Flat</li>
+                <li><span class="shape-glyph shape-triangle color-hnsw" aria-hidden="true"></span>HNSW</li>
+                <li><span class="shape-glyph shape-small-dot" aria-hidden="true"></span>PQ</li>
+              </ul>
+            </header>
+            <div class="pca-canvas-wrap">
+              <canvas id="pca-canvas" role="img" aria-label="2D PCA scatter plot of query and top-k nearest neighbors"></canvas>
+              <div id="pca-hover" class="pca-hover" hidden></div>
+            </div>
+            <p id="pca-caveat" class="pca-caveat">PCA onto 2 dimensions discards 126 dimensions of variance; distances on screen are approximate.</p>
+          </aside>
+        </div>
+      </section>
+
+      <section id="view-benchmarks" class="view-panel view-placeholder" hidden></section>
+      <section id="view-memory" class="view-panel view-placeholder" hidden></section>
+      <section id="view-durability" class="view-panel view-placeholder" hidden></section>
+      <section id="view-architecture" class="view-panel view-placeholder" hidden></section>
+    </main>
+  </div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
